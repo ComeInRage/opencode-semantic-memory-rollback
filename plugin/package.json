@@ -1,0 +1,33 @@
+{
+  "name": "opencode-semantic-memory-rollback",
+  "version": "0.1.0",
+  "description": "OpenCode plugin add-on: rollback/redo persistent memory on session revert",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "index.js"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "^2.0.11",
+    "@types/node": "^25.8.0",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

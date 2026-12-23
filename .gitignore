@@ -1,0 +1,46 @@
+# --- Node / plugin build artifacts -------------------------------------------------
+node_modules/
+**/node_modules/
+plugin/dist/
+**/dist/
+plugin/build/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- Python caches, virtualenvs, test artifacts -------------------------------------
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+.coverage_html/
+
+# --- Logs and local runtime files ----------------------------------------------------
+*.log
+logs/
+*.tmp
+*.temp
+*.bak
+test_out.txt
+
+# --- Editors / OS --------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
