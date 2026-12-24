@@ -3,11 +3,11 @@
 Every path can be overridden through the environment; defaults match a
 standard opencode-semantic-memory installation (`~/.local/share/opencode-memory`).
 
-  GSM_ROLLBACK_DB            memory.db path
-  GSM_ROLLBACK_VECTORS       LanceDB vectors directory
+  GSM_ROLLBACK_DB            memory.db path (default: DATA_DIR/memory.db)
+  GSM_ROLLBACK_VECTORS       LanceDB vectors directory (default: DATA_DIR/vectors)
   GSM_ROLLBACK_DATA_DIR      base data directory (db + vectors)
   GSM_ROLLBACK_OPENCODE_DB   OpenCode database (read-only)
-  GSM_ROLLBACK_STATE_DIR     log / lock directory
+  GSM_ROLLBACK_STATE_DIR     state directory (lock, logs, proxy pid)
   GSM_ROLLBACK_PROXY_PORT    local MCP proxy port (default 9825)
   GSM_ROLLBACK_UPSTREAM_URL  memory daemon base URL (default 127.0.0.1:9824)
 """

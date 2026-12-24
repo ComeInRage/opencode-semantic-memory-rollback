@@ -204,6 +204,9 @@ def install(db_path: Path) -> dict:
             conn.execute(
                 "INSERT OR IGNORE INTO memory_rollback_state(id, active) VALUES (1, 0)"
             )
+            # Legacy cleanup only: schema version 3 never creates triggers.
+            # Old triggers must be dropped so they cannot fire alongside the
+            # proxy-written deltas (and the old context table must disappear).
             for name in _existing_legacy_triggers(conn):
                 conn.execute(f"DROP TRIGGER IF EXISTS {name}")
                 dropped_triggers.append(name)

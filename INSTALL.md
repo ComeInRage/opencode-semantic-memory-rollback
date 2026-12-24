@@ -252,13 +252,18 @@ python plugin/scripts/install_deltas.py
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `GSM_ROLLBACK_DB` | путь к `memory.db` | `~/.local/share/opencode-memory/memory.db` |
-| `GSM_ROLLBACK_VECTORS` | путь к LanceDB | `~/.local/share/opencode-memory/vectors` |
-| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `~/.local/share/opencode-memory` |
+| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных (БД и векторы) | `~/.local/share/opencode-memory` |
+| `GSM_ROLLBACK_DB` | путь к `memory.db` | `<GSM_ROLLBACK_DATA_DIR>/memory.db` |
+| `GSM_ROLLBACK_VECTORS` | путь к LanceDB | `<GSM_ROLLBACK_DATA_DIR>/vectors` |
 | `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode (только чтение) | `~/.local/share/opencode/opencode.db` |
-| `GSM_ROLLBACK_STATE_DIR` | логи и lock-файл | `~/.local/state/opencode-memory` |
+| `GSM_ROLLBACK_STATE_DIR` | каталог состояния: lock-файл, журналы, pid прокси (все файлы вычисляются от него) | `~/.local/state/opencode-memory` |
 | `GSM_ROLLBACK_PROXY_PORT` | локальный порт MCP-прокси | `9825` |
 | `GSM_ROLLBACK_UPSTREAM_URL` | адрес демона `opencode-semantic-memory`, к которому пересылает прокси | `http://127.0.0.1:9824` (учитывает `OPENCODE_MEMORY_PORT`) |
+
+`GSM_ROLLBACK_DB` и `GSM_ROLLBACK_VECTORS` по умолчанию вычисляются от
+`GSM_ROLLBACK_DATA_DIR`; если задать только базовый каталог данных, `memory.db`
+и `vectors/` переедут вместе с ним. `GSM_ROLLBACK_STATE_DIR` задаёт отдельный
+каталог состояния; lock-файл, журналы и pid прокси вычисляются от него.
 
 ## 9. Логи и диагностика
 
