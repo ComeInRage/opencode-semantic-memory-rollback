@@ -44,6 +44,3 @@ test_out.txt
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# --- Temporary working files (not part of the repository) ----------------------------
-plan.md

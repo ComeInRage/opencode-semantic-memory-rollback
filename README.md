@@ -25,8 +25,8 @@
 
 ## Документация
 
-- [`INSTALL.md`](INSTALL.md) — подробная установка, выбор Python-интерпретатора,
-  проверка, обновление, удаление, переменные окружения, диагностика.
+- [`INSTALL.md`](INSTALL.md) — подробная установка, проверка, обновление,
+  удаление, переменные окружения, диагностика.
 
 ## Зависимости
 
@@ -36,35 +36,33 @@
 |---|---|
 | **OpenCode 2.x** | плагин, события revert и хуки инструментов |
 | **opencode-semantic-memory** | сервер постоянной памяти, демон и основной плагин; должен быть установлен и настроен заранее |
-| **Python 3.11+** с установленным `opencode-semantic-memory` | выполнение Python-скриптов надстройки |
+| **Python 3.11+** с установленным `opencode-semantic-memory` | окружение продукта |
 | **Node.js 20+ и npm** | установка зависимостей и сборка плагина из исходников |
 
 Что устанавливается автоматически и отдельно указывать не нужно:
 
 - `npm install` в каталоге `plugin` ставит `@opencode/plugin`, `typescript`,
   `@types/node` (нужны для сборки плагина).
-- Python-код надстройки (скрипты и библиотека) уже входит в состав npm-пакета
-  плагина и кладётся вместе с ним при установке — отдельная pip-установка не
-  требуется.
+- Скрипты и библиотека надстройки уже входят в состав npm-пакета плагина и
+  устанавливаются вместе с ним — отдельная установка не требуется.
 
-Если `opencode-semantic-memory` не найден в выбранном Python-интерпретаторе,
-установка плагина (`npm install`) завершается ошибкой с инструкцией: надстройка
-зависит от продукта, а не наоборот.
+Если `opencode-semantic-memory` не найден в окружении, установка плагина
+(`npm install`) завершается ошибкой с инструкцией: надстройка зависит от
+продукта, а не наоборот.
 
 ## Быстрый старт
 
 Предполагается, что OpenCode и `opencode-semantic-memory` уже установлены и
-настроены. `<python>` ниже — интерпретатор Python, в котором установлен
-`opencode-semantic-memory`. Подробности — в [`INSTALL.md`](INSTALL.md).
+настроены, а интерпретатор с продуктом доступен в системе. Подробности — в
+[`INSTALL.md`](INSTALL.md).
 
 ### Windows
 
 ```powershell
 cd <path-to-repo>\plugin
-$env:OPENCODE_MEMORY_ROLLBACK_PYTHON = "<python>"
 npm install
 npm run build
-& $env:OPENCODE_MEMORY_ROLLBACK_PYTHON scripts\install_deltas.py
+<python> scripts\install_deltas.py
 ```
 
 В `%USERPROFILE%\.config\opencode\opencode.jsonc` добавьте плагин вторым
@@ -86,10 +84,9 @@ npm run build
 
 ```bash
 cd ~/path-to-repo/plugin
-export OPENCODE_MEMORY_ROLLBACK_PYTHON="<python>"
 npm install
 npm run build
-"$OPENCODE_MEMORY_ROLLBACK_PYTHON" scripts/install_deltas.py
+<python> scripts/install_deltas.py
 ```
 
 В `~/.config/opencode/opencode.jsonc` (или `opencode.json`) добавьте плагин
@@ -204,7 +201,7 @@ npm run build
 ```
 plugin/                                   npm-пакет плагина
 ├── dist/, index.js                       собранный JS-плагин
-├── scripts/                              исполняемые Python-скрипты
+├── scripts/                              исполняемые скрипты
 │   ├── ghmem_rollback.py                 откат / накат / фиксация / проверка
 │   ├── ghmem_write_ctx.py                метка сессии (fallback)
 │   ├── install_deltas.py                 установка схемы в memory.db
@@ -216,7 +213,7 @@ OpenCode
  └─ плагин opencode-semantic-memory-rollback       (этот репозиторий)
       ├─ слушает события session.revert.staged | cleared | committed
       ├─ на хуках execute.before / execute.after ставит метку сессии
-      └─ запускает скрипты из <plugin>/scripts выбранным Python
+      └─ запускает скрипты из <plugin>/scripts выбранным интерпретатором
 
 memory.db (SQLite)
  ├─ memories              — сами записи (штатная таблица продукта)
@@ -350,19 +347,35 @@ session.revert.cleared → --redo --session <id>
 
 ## Тесты
 
-Тесты Python работают на временной копии базы из бэкапа
+Тесты скриптов работают на временной копии базы из бэкапа
 `~/.local/share/opencode-memory/backups/ghmem_backup_*`; живые данные не
 затрагиваются. Бэкап можно сделать командой `ghmem_backup.py`.
 
 ```bash
-# Python: 24 теста (из корня репозитория)
-<python> -m unittest discover -s tests -v
+# Тесты скриптов: 24 теста (из корня репозитория)
+python -m unittest discover -s tests -v
 
 # Плагин: 19 тестов (после сборки)
 cd plugin
-node --test test/*.test.mjs
+npm test
+# или: node --test test/*.test.mjs
 ```
 
-## Лицензия
+### Что проверяют тесты скриптов
 
-MIT.
+| Файл | Что проверяет |
+|---|---|
+| `tests/test_attribution.py` | привязка изменений памяти к сессии: метка в `memory_write_ctx` штампует `INSERT`/`UPDATE`/`DELETE`; без метки или с просроченным lease дельта получает `session_id = NULL`; CAS не даёт второй сессии перезаписать свежую метку; активный откат подавляет запись дельт; новая запись закрывает ветку наката только своей сессии |
+| `tests/test_memory_rollback.py` | полный цикл откат → накат → фиксация: записи и векторы возвращаются к состоянию до/после изменения |
+| `tests/test_parallel.py` | параллельные сессии: откат A не трогает B; пересекающиеся окна и фоновые записи; сдвиг границы отката сходится к состоянию выбранного сообщения; конфликт при накате оставляет дельту в ветке; фоновая запись во время вызова инструмента получает сессию |
+| `tests/test_cli.py` | CLI `ghmem_rollback.py`: статус в JSON и код 0; неверные аргументы — код 2; чужая сессия и несуществующее сообщение — код 1 без изменений; `--dry-run` ничего не меняет; ожидание lock и перехват устаревшего lock; ротация и целостность полного бэкапа; сбой векторной фазы оставляет `pending_json`, `--repair` его доделывает |
+| `tests/test_install_deltas.py` | установка схемы в `memory.db`: идемпотентность, `--check` до/после установки, обновление промежуточной версии схемы с сохранением дельт, `--uninstall` делает бэкап и удаляет только объекты надстройки |
+
+### Что проверяют тесты плагина
+
+| Файл | Что проверяет |
+|---|---|
+| `plugin/test/ctx-guard.test.mjs` | очередь вызовов пишущих инструментов и метка сессии: две сессии выполняются по очереди; не-пишущие инструменты игнорируются; занятость writer и таймаут; ошибка writer не ломает очередь; `dispose` снимает метку; `after` для неизвестного вызова — no-op |
+| `plugin/test/revert-events.test.mjs` | разбор событий `session.revert.staged` / `cleared` / `committed` и debounce: сохраняется последнее событие сессии, `dispose` отменяет таймеры |
+| `plugin/test/runner.test.mjs` | запуск скрипта отката: соответствие событий аргументам CLI; операции одной сессии идут строго по очереди; зависший процесс убивается по таймауту; ошибка запуска не вешает очередь; без интерпретатора запуск не происходит |
+| `plugin/test/tools.test.mjs` | распознавание пишущих инструментов памяти, read-only инструменты, обёртка lazy-mcp только для сервера памяти, увеличенный lease для `workflow` и фоновых инструментов, переопределение списка инструментов |

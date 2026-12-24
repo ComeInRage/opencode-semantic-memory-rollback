@@ -4,10 +4,9 @@
 для OpenCode: откат и накат постоянной памяти при откате (revert) сообщений
 сессии.
 
-Надстройка распространяется как плагин OpenCode (npm-пакет `plugin/`). Весь её
-Python-код — исполняемые скрипты `plugin/scripts/*.py` и библиотека
-`plugin/python/ghmem_rollback/` — уже входит в состав пакета плагина. Отдельная
-pip-установка надстройки не нужна. Ни пакет `opencode-semantic-memory`, ни его
+Надстройка распространяется как плагин OpenCode (npm-пакет `plugin/`). Все её
+вспомогательные скрипты и библиотека уже входят в состав пакета плагина —
+отдельная установка не нужна. Ни пакет `opencode-semantic-memory`, ни его
 основной плагин, ни демон не изменяются.
 
 В примерах ниже:
@@ -32,15 +31,15 @@ pip-установка надстройки не нужна. Ни пакет `op
 
 Надстройка **не устанавливает** `opencode-semantic-memory` и не подтягивает его
 автоматически: она зависит от продукта, а не наоборот. Если продукт не найден в
-выбранном Python-интерпретаторе, установка плагина завершается ошибкой с
-инструкцией (см. раздел 3).
+выбранном интерпретаторе, установка плагина завершается ошибкой с инструкцией
+(см. раздел 3).
 
 Автоматически при `npm install` в `plugin/` ставится только необходимое для
 сборки плагина: `@opencode/plugin`, `typescript`, `@types/node`.
 
 ## 2. Выбор Python-интерпретатора
 
-Python-скрипты надстройки используют классы продукта (`VectorStorage`,
+Скрипты надстройки используют классы продукта (`VectorStorage`,
 `EmbeddingEngine`) и стандартную библиотеку, поэтому им нужен интерпретатор, в
 котором импортируется `opencode_memory`. Проверить интерпретатор можно так:
 
@@ -79,8 +78,8 @@ npm install
 npm run build
 ```
 
-При `npm install` запускается проверка (`postinstall`): она ищет Python, в
-котором импортируются `opencode_semantic_memory` (`opencode_memory`), и при
+При `npm install` запускается проверка (`postinstall`): она ищет интерпретатор,
+в котором импортируются `opencode_semantic_memory` (`opencode_memory`), и при
 отсутствии продукта завершает установку ошибкой:
 
 ```text
@@ -107,7 +106,7 @@ Install opencode-semantic-memory first, for example:
 - Linux/macOS: `~/.config/opencode/opencode.jsonc` (или `opencode.json`).
 
 Добавьте в существующий массив `plugin` второй элемент — путь к плагину
-надстройки и Python-интерпретатор с `opencode-semantic-memory`:
+надстройки и интерпретатор с `opencode-semantic-memory`:
 
 Windows:
 
@@ -237,7 +236,7 @@ cd ..
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `OPENCODE_MEMORY_ROLLBACK_PYTHON` | Python-интерпретатор с `opencode-semantic-memory` | ищется `python3` (Linux/macOS), затем `python` в `PATH` |
+| `OPENCODE_MEMORY_ROLLBACK_PYTHON` | интерпретатор с `opencode-semantic-memory` | ищется `python3` (Linux/macOS), затем `python` в `PATH` |
 | `GSM_ROLLBACK_DB` | путь к `memory.db` | `~/.local/share/opencode-memory/memory.db` |
 | `GSM_ROLLBACK_VECTORS` | путь к LanceDB | `~/.local/share/opencode-memory/vectors` |
 | `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `~/.local/share/opencode-memory` |
@@ -251,7 +250,7 @@ cd ..
 | Файл | Что пишет |
 |---|---|
 | `~/.local/state/opencode-memory/rollback.log` | журнал операций CLI: параметры, результат JSON, ошибки |
-| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный Python, backend метки, события revert, запуски |
+| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный интерпретатор, backend метки, события revert, запуски |
 | `~/.local/state/opencode-memory/rollback.lock` | lock-файл (pid, время) на время операции |
 | `~/.local/share/opencode-memory/backups/ghmem_backup_*` | полные бэкапы каталога данных, созданные командой `ghmem_backup.py` |
 
@@ -293,7 +292,7 @@ cd ..
 
 ## 11. Тесты
 
-Python-тесты работают на временной копии базы из бэкапа
+Тесты скриптов работают на временной копии базы из бэкапа
 `~/.local/share/opencode-memory/backups/ghmem_backup_*`; живые данные не
 затрагиваются. Если бэкапов нет, сделайте его командой `ghmem_backup.py`.
 
