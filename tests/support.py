@@ -182,8 +182,12 @@ def vector_text(tool: MemoryRollback, memory_id: int) -> str | None:
     return None if got is None else got.get("text")
 
 
-def make_opencode_db(path: Path, rows: list[tuple[str, str, int]]) -> Path:
-    """Create a minimal OpenCode database with session_message rows."""
+def make_opencode_db(
+    path: Path,
+    rows: list[tuple[str, str, int]],
+    sessions: list[tuple[str, str | None]] | None = None,
+) -> Path:
+    """Create a minimal OpenCode database with messages and optional sessions."""
     conn = sqlite3.connect(path)
     try:
         conn.execute(
@@ -195,6 +199,15 @@ def make_opencode_db(path: Path, rows: list[tuple[str, str, int]]) -> Path:
             "VALUES (?, ?, ?)",
             rows,
         )
+        if sessions is not None:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS session_v2 ("
+                "id TEXT PRIMARY KEY, parent_id TEXT)"
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO session_v2(id, parent_id) VALUES (?, ?)",
+                sessions,
+            )
         conn.commit()
     finally:
         conn.close()

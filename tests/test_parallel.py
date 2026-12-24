@@ -58,7 +58,7 @@ class ParallelSessionsTest(unittest.TestCase):
         self.assertIsNotNone(S.row(self.conn, a1))
         self.assertEqual(self.tool.status()["reverted"], 0)
 
-    def test_overlapping_windows_background_delta_owned_by_first(self) -> None:
+    def test_background_delta_is_left_untouched_by_rollback(self) -> None:
         boundary = int(time.time() * 1000) - 1000
         bg = S.insert_memory(self.conn, "background change")
         self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
@@ -69,32 +69,88 @@ class ParallelSessionsTest(unittest.TestCase):
         self.assertTrue(S.release_ctx(self.conn, "ses_B"))
 
         res_a = self.tool.rollback_since(boundary, session_id="ses_A")
-        self.assertEqual(res_a["deltas"], 2)  # bg + a1
-        self.assertIsNone(S.row(self.conn, bg))
+        self.assertEqual(res_a["deltas"], 1)  # only A's own probe
+        self.assertIsNotNone(S.row(self.conn, bg))
         self.assertIsNone(S.row(self.conn, a1))
         self.assertIsNotNone(S.row(self.conn, b1))
 
         res_b = self.tool.rollback_since(boundary, session_id="ses_B")
-        self.assertEqual(res_b["deltas"], 1)  # only b1; bg already owned by A
+        self.assertEqual(res_b["deltas"], 1)  # only B's own probe
+        self.assertIsNotNone(S.row(self.conn, bg))
         self.assertIsNone(S.row(self.conn, b1))
-        self.assertEqual(self.tool.status()["reverted_branches"], {"ses_A": 2, "ses_B": 1})
+        self.assertEqual(
+            self.tool.status()["reverted_branches"], {"ses_A": 1, "ses_B": 1}
+        )
         bg_delta = self.conn.execute(
-            "SELECT reverted_by FROM memory_deltas WHERE memory_id = ? AND op='INSERT'", (bg,)
+            "SELECT reverted, reverted_by FROM memory_deltas WHERE memory_id = ? AND op='INSERT'",
+            (bg,),
         ).fetchone()
-        self.assertEqual(bg_delta["reverted_by"], "ses_A")
+        self.assertEqual((bg_delta["reverted"], bg_delta["reverted_by"]), (0, None))
 
-        # Redo A restores A's and the background memory; B stays rolled back.
         res = self.tool.redo(session_id="ses_A")
-        self.assertEqual(res["deltas"], 2)
+        self.assertEqual(res["deltas"], 1)
         self.assertIsNotNone(S.row(self.conn, bg))
         self.assertIsNotNone(S.row(self.conn, a1))
         self.assertIsNone(S.row(self.conn, b1))
-        self.assertEqual(self.tool.status()["reverted_branches"], {"ses_B": 1})
 
         res = self.tool.redo(session_id="ses_B")
         self.assertEqual(res["deltas"], 1)
         self.assertIsNotNone(S.row(self.conn, b1))
+        self.assertIsNotNone(S.row(self.conn, bg))
         self.assertEqual(self.tool.status()["reverted"], 0)
+
+    def test_subagent_deltas_belong_to_root_session(self) -> None:
+        now = int(time.time() * 1000)
+        opencode = S.make_opencode_db(
+            self.tmp / "opencode.db",
+            [
+                ("msg_root", "ses_root", now - 2000),
+                ("msg_child", "ses_child", now - 2000),
+            ],
+            sessions=[
+                ("ses_root", None),
+                ("ses_child", "ses_root"),
+                ("ses_grandchild", "ses_child"),
+                ("ses_other", None),
+            ],
+        )
+        tool = MemoryRollback(self.db, self.vectors, opencode_db=opencode)
+        boundary = now - 1000
+
+        self.assertEqual(tool.session_root("ses_grandchild"), "ses_root")
+        self.assertEqual(tool.session_root("ses_other"), "ses_other")
+
+        self.assertTrue(S.acquire_ctx(self.conn, "ses_child"))
+        child_id = S.insert_memory(self.conn, "child probe")
+        self.assertTrue(S.release_ctx(self.conn, "ses_child"))
+        self.assertTrue(S.acquire_ctx(self.conn, "ses_grandchild"))
+        grandchild_id = S.insert_memory(self.conn, "grandchild probe")
+        self.assertTrue(S.release_ctx(self.conn, "ses_grandchild"))
+        self.assertTrue(S.acquire_ctx(self.conn, "ses_root"))
+        root_id = S.insert_memory(self.conn, "root probe")
+        self.assertTrue(S.release_ctx(self.conn, "ses_root"))
+        self.assertTrue(S.acquire_ctx(self.conn, "ses_other"))
+        other_id = S.insert_memory(self.conn, "other session probe")
+        self.assertTrue(S.release_ctx(self.conn, "ses_other"))
+
+        res = tool.rollback_since(boundary, session_id="ses_root")
+        self.assertEqual(res["deltas"], 3)
+        for mid in (root_id, child_id, grandchild_id):
+            self.assertIsNone(S.row(self.conn, mid))
+        self.assertIsNotNone(S.row(self.conn, other_id))
+        self.assertEqual(tool.status()["reverted_branches"], {"ses_root": 3})
+
+        # Redo requested through a subagent id resolves to the same root branch.
+        res = tool.redo(session_id="ses_grandchild")
+        self.assertEqual(res["deltas"], 3)
+        for mid in (root_id, child_id, grandchild_id, other_id):
+            self.assertIsNotNone(S.row(self.conn, mid))
+
+        # A message from a subagent is a valid boundary for the root session.
+        res = tool.rollback_to_message("msg_child", session_id="ses_root")
+        self.assertEqual(res["deltas"], 3)
+        self.assertIsNone(S.row(self.conn, child_id))
+        self.assertIsNotNone(S.row(self.conn, other_id))
 
     def test_boundary_moves_converge(self) -> None:
         self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))

@@ -11,7 +11,7 @@
  *
  * Every failure is logged and swallowed: attribution is best effort and must
  * never break a memory tool call. On failure the call runs without a mark and
- * its deltas get session_id = NULL (rolled back like background changes).
+ * its deltas get session_id = NULL (left untouched by automatic rollback).
  */
 import type { Logger } from './log.js';
 import { isMemoryWriteTool } from './tools.js';

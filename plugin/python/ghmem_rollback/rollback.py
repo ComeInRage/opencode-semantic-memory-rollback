@@ -4,6 +4,11 @@ SQLite is the source of truth. Every change to ``memories`` is logged by
 triggers in ``memory_deltas`` (see ``deltas.py``). This module replays that
 log backwards (rollback) or forwards again (redo).
 
+A session tree is identified by its root session: OpenCode subagents carry a
+``parent_id`` and belong to the root session, so their deltas roll back and
+redo together with it. Deltas whose ``session_id`` is NULL are background
+changes and are never rolled back automatically.
+
 Ordering rule that keeps SQLite and LanceDB in sync:
 
 1. All SQLite work happens in ONE transaction. Either every inverse operation
@@ -156,6 +161,74 @@ class MemoryRollback:
                 "the boundary cannot be located, nothing was changed"
             )
         return int(row[0]), row[1]
+
+    def _session_parents(self) -> dict[str, str | None]:
+        """Map OpenCode session id -> parent id (empty when unavailable)."""
+        if not self.opencode_db.is_file():
+            return {}
+        try:
+            conn = sqlite3.connect(
+                f"file:{self.opencode_db.as_posix()}?mode=ro", uri=True
+            )
+        except sqlite3.Error:
+            return {}
+        try:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            table = (
+                "session_v2"
+                if "session_v2" in tables
+                else ("session" if "session" in tables else None)
+            )
+            if table is None:
+                return {}
+            rows = conn.execute(f"SELECT id, parent_id FROM {table}").fetchall()
+            return {
+                str(r[0]): (str(r[1]) if r[1] else None)
+                for r in rows
+                if r[0] is not None
+            }
+        except sqlite3.Error:
+            return {}
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _root_from_parents(
+        parents: dict[str, str | None], session_id: str
+    ) -> str:
+        current = session_id
+        seen: set[str] = set()
+        while current in parents and parents[current] and current not in seen:
+            seen.add(current)
+            parent = parents[current]
+            if parent == current:
+                break
+            current = parent
+        return current
+
+    def session_scope(self, session_id: str | None) -> tuple[str | None, set[str]]:
+        """Return (root session, root + all its subagent sessions).
+
+        Without a readable OpenCode database the session is its own root and
+        the only member of its scope.
+        """
+        if not session_id:
+            return None, set()
+        parents = self._session_parents()
+        root = self._root_from_parents(parents, session_id)
+        family = {root, session_id}
+        for sid in parents:
+            if self._root_from_parents(parents, sid) == root:
+                family.add(sid)
+        return root, family
+
+    def session_root(self, session_id: str | None) -> str | None:
+        return self.session_scope(session_id)[0]
 
     # ------------------------------------------------------------------ #
     # Row helpers
@@ -345,7 +418,9 @@ class MemoryRollback:
 
     @staticmethod
     def _branch_rows(
-        conn: sqlite3.Connection, session_id: str | None
+        conn: sqlite3.Connection,
+        session_id: str | None,
+        family: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         if session_id is None:
             rows = conn.execute(
@@ -353,10 +428,13 @@ class MemoryRollback:
                 "FROM memory_deltas WHERE reverted = 1 ORDER BY seq"
             ).fetchall()
         else:
+            ids = sorted(family or {session_id})
+            placeholders = ", ".join("?" for _ in ids)
             rows = conn.execute(
                 "SELECT seq, op, memory_id, old_json, new_json, note "
-                "FROM memory_deltas WHERE reverted = 1 AND reverted_by = ? ORDER BY seq",
-                (session_id,),
+                f"FROM memory_deltas WHERE reverted = 1 AND reverted_by IN ({placeholders}) "
+                "ORDER BY seq",
+                tuple(ids),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -376,10 +454,13 @@ class MemoryRollback:
         return existing.get("content") == wanted.get("content")
 
     def _apply_redo_in_txn(
-        self, conn: sqlite3.Connection, session_id: str | None
+        self,
+        conn: sqlite3.Connection,
+        session_id: str | None,
+        family: set[str] | None = None,
     ) -> tuple[list[dict[str, Any]], list[int]]:
         """Replay the redo branch of ``session_id``; returns (applied, conflicts)."""
-        branch = self._branch_rows(conn, session_id)
+        branch = self._branch_rows(conn, session_id, family)
         applied: list[dict[str, Any]] = []
         conflicts: list[int] = []
         for d in branch:
@@ -416,17 +497,27 @@ class MemoryRollback:
         conn: sqlite3.Connection,
         boundary_ms: int,
         session_id: str | None,
+        family: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Roll back own and unattributed deltas at/after ``boundary_ms``."""
-        deltas = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT seq, op, memory_id, old_json, new_json FROM memory_deltas "
-                "WHERE reverted = 0 AND created_ms >= ? "
-                "AND (session_id IS NULL OR session_id = ?) ORDER BY seq DESC",
-                (boundary_ms, session_id),
-            ).fetchall()
-        ]
+        """Roll back deltas of this session tree at/after ``boundary_ms``.
+
+        Deltas without a session (background work, manual CLI, failed
+        attribution) are deliberately left untouched.
+        """
+        deltas: list[dict[str, Any]] = []
+        if session_id is not None:
+            ids = sorted(family or {session_id})
+            if ids:
+                placeholders = ", ".join("?" for _ in ids)
+                deltas = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT seq, op, memory_id, old_json, new_json FROM memory_deltas "
+                        "WHERE reverted = 0 AND created_ms >= ? "
+                        f"AND session_id IN ({placeholders}) ORDER BY seq DESC",
+                        (boundary_ms, *ids),
+                    ).fetchall()
+                ]
         now_iso = datetime.now(UTC).isoformat()
         for d in deltas:
             old = json.loads(d["old_json"]) if d["old_json"] else None
@@ -452,19 +543,30 @@ class MemoryRollback:
 
     @staticmethod
     def _rollback_ids(
-        conn: sqlite3.Connection, boundary_ms: int, session_id: str | None
+        conn: sqlite3.Connection,
+        boundary_ms: int,
+        session_id: str | None,
+        family: set[str] | None = None,
     ) -> set[int]:
         ids: set[int] = set()
+        if session_id is None:
+            for r in conn.execute(
+                "SELECT memory_id FROM memory_deltas WHERE reverted = 1"
+            ):
+                ids.add(int(r[0]))
+            return ids
+        members = sorted(family or {session_id})
+        placeholders = ", ".join("?" for _ in members)
         for r in conn.execute(
             "SELECT memory_id FROM memory_deltas WHERE reverted = 1 "
-            "AND (? IS NULL OR reverted_by = ?)",
-            (session_id, session_id),
+            f"AND reverted_by IN ({placeholders})",
+            tuple(members),
         ):
             ids.add(int(r[0]))
         for r in conn.execute(
             "SELECT memory_id FROM memory_deltas WHERE created_ms >= ? "
-            "AND (session_id IS NULL OR session_id = ?)",
-            (boundary_ms, session_id),
+            f"AND session_id IN ({placeholders})",
+            (boundary_ms, *members),
         ):
             ids.add(int(r[0]))
         return ids
@@ -480,14 +582,16 @@ class MemoryRollback:
         session_id: str | None = None,
         dry_run: bool = False,
     ) -> dict[str, Any]:
-        """Undo memory changes made at/after ``message_id`` for its session."""
+        """Undo memory changes made at/after ``message_id`` for its session tree."""
         boundary_ms, message_session = self.message_time(message_id)
-        if session_id and message_session and session_id != message_session:
+        requested_root = self.session_root(session_id)
+        message_root = self.session_root(message_session)
+        if requested_root and message_root and requested_root != message_root:
             raise RollbackError(
-                f"message {message_id} belongs to session {message_session}, "
-                f"not {session_id}; nothing was changed"
+                f"message {message_id} belongs to session {message_root}, "
+                f"not {requested_root}; nothing was changed"
             )
-        session = session_id or message_session
+        session = requested_root or message_root
         if not session:
             raise RollbackError(
                 f"message {message_id} has no session; pass --session explicitly"
@@ -509,6 +613,7 @@ class MemoryRollback:
     ) -> dict[str, Any]:
         if not dry_run:
             self.repair_pending()
+        root, family = self.session_scope(session_id)
         conn = self._connect()
         try:
             if not self._has_delta_schema(conn):
@@ -516,13 +621,13 @@ class MemoryRollback:
                     "memory_deltas is not installed in this database; "
                     "run scripts/install_deltas.py first"
                 )
-            ids = self._rollback_ids(conn, boundary_ms, session_id)
+            ids = self._rollback_ids(conn, boundary_ms, root, family)
             before = self._snapshot(conn, ids)
             conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute("UPDATE memory_rollback_state SET active = 1 WHERE id = 1")
-                replayed, conflicts = self._apply_redo_in_txn(conn, session_id)
-                deltas = self._apply_rollback_in_txn(conn, boundary_ms, session_id)
+                replayed, conflicts = self._apply_redo_in_txn(conn, root, family)
+                deltas = self._apply_rollback_in_txn(conn, boundary_ms, root, family)
                 after = self._snapshot(conn, set(before))
                 work = self._plan_work(before, after)
                 pending = (
@@ -549,7 +654,7 @@ class MemoryRollback:
             conn.close()
 
         result = self._summary(
-            "dry-run" if dry_run else "rollback", deltas, session_id, boundary_ms
+            "dry-run" if dry_run else "rollback", deltas, root, boundary_ms
         )
         result["replayed_before"] = len(replayed)
         result["conflicts"] = conflicts
@@ -568,6 +673,7 @@ class MemoryRollback:
         """Replay reverted deltas of ``session_id``'s branch forward again."""
         if not dry_run:
             self.repair_pending()
+        root, family = self.session_scope(session_id)
         conn = self._connect()
         try:
             if not self._has_delta_schema(conn):
@@ -575,12 +681,15 @@ class MemoryRollback:
                     "memory_deltas is not installed in this database; "
                     "run scripts/install_deltas.py first"
                 )
-            ids = {int(d["memory_id"]) for d in self._branch_rows(conn, session_id)}
+            ids = {
+                int(d["memory_id"])
+                for d in self._branch_rows(conn, root, family)
+            }
             before = self._snapshot(conn, ids)
             conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute("UPDATE memory_rollback_state SET active = 1 WHERE id = 1")
-                applied, conflicts = self._apply_redo_in_txn(conn, session_id)
+                applied, conflicts = self._apply_redo_in_txn(conn, root, family)
                 after = self._snapshot(conn, set(before))
                 work = self._plan_work(before, after)
                 pending = (
@@ -607,7 +716,7 @@ class MemoryRollback:
             conn.close()
 
         result = self._summary(
-            "dry-run" if dry_run else "redo", applied, session_id, None, reverted=True
+            "dry-run" if dry_run else "redo", applied, root, None, reverted=True
         )
         result["conflicts"] = conflicts
         result["dry_run"] = dry_run
@@ -619,17 +728,25 @@ class MemoryRollback:
     def commit(self, *, session_id: str | None = None) -> dict[str, Any]:
         """Give up the redo branch of ``session_id`` for good."""
         self.repair_pending()
+        root, family = self.session_scope(session_id)
         conn = self._connect()
         try:
-            cur = conn.execute(
-                "DELETE FROM memory_deltas WHERE reverted = 1 "
-                "AND (? IS NULL OR reverted_by = ?)",
-                (session_id, session_id),
-            )
+            if root is None:
+                cur = conn.execute(
+                    "DELETE FROM memory_deltas WHERE reverted = 1"
+                )
+            else:
+                members = sorted(family or {root})
+                placeholders = ", ".join("?" for _ in members)
+                cur = conn.execute(
+                    "DELETE FROM memory_deltas WHERE reverted = 1 "
+                    f"AND reverted_by IN ({placeholders})",
+                    tuple(members),
+                )
             deleted = cur.rowcount
         finally:
             conn.close()
-        return {"operation": "commit", "session_id": session_id, "deleted": deleted}
+        return {"operation": "commit", "session_id": root, "deleted": deleted}
 
     def gc(self, *, max_age_days: int = 30) -> dict[str, Any]:
         """Drop applied deltas older than the retention window.

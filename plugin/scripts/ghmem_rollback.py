@@ -19,8 +19,9 @@ Exit codes: 0 ok; 1 error, nothing changed; 2 bad arguments; 3 SQLite
 committed but the vector phase is not finished (pending_json will finish it
 on the next run or with --repair).
 
-Run with any Python 3.11+ interpreter where opencode-semantic-memory is
-importable (the plugin passes the interpreter configured for the add-on).
+Rollback touches only deltas of the root session and its subagents (the
+root is resolved from OpenCode's session tree). Deltas without a session
+(background work, manual CLI, failed attribution) are left untouched.
 """
 
 from __future__ import annotations

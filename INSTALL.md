@@ -129,10 +129,10 @@ Linux/macOS:
 ]
 ```
 
-Путь к плагину должен быть абсолютным. Python-интерпретатор плагин берёт из
-`PATH` процесса OpenCode; чтобы использовался Python из venv, запускайте
+Путь к плагину должен быть абсолютным. Интерпретатор Python плагин берёт из
+`PATH` процесса OpenCode; чтобы использовался `python` из venv, запускайте
 OpenCode из активированного окружения (или установите продукт в глобальный
-Python).
+`python`).
 
 ## 5. Установка таблиц и триггеров в `memory.db`
 
@@ -142,17 +142,17 @@ Python).
 Windows:
 
 ```powershell
-& "python" <plugin-dir>\scripts\install_deltas.py --check
-& "python" <plugin-dir>\scripts\install_deltas.py
-& "python" <plugin-dir>\scripts\install_deltas.py --check
+python <plugin-dir>\scripts\install_deltas.py --check
+python <plugin-dir>\scripts\install_deltas.py
+python <plugin-dir>\scripts\install_deltas.py --check
 ```
 
 Linux/macOS:
 
 ```bash
-"python" <plugin-dir>/scripts/install_deltas.py --check
-"python" <plugin-dir>/scripts/install_deltas.py
-"python" <plugin-dir>/scripts/install_deltas.py --check
+python <plugin-dir>/scripts/install_deltas.py --check
+python <plugin-dir>/scripts/install_deltas.py
+python <plugin-dir>/scripts/install_deltas.py --check
 ```
 
 До установки `--check` возвращает код 1 (`installed: false`), после установки —
@@ -211,11 +211,15 @@ write-ctx backend: node:sqlite db=...      (или python)
 - отправьте новый запрос после revert — ветка наката удаляется
   (`reverted: 0`).
 
+Запись, сделанная субагентом, получает `session_id` корневой сессии и
+откатывается вместе с ней. Записи без сессии (`session_id IS NULL`: фоновые
+задачи, ручной CLI продукта, сбой привязки) при откате остаются в памяти.
+
 Посмотреть последние дельты (пример для Windows PowerShell; на Linux/macOS
 используйте `$HOME` и `python3`):
 
 ```powershell
-& "python" -X utf8 -c "import sqlite3,os; c=sqlite3.connect('file:'+os.path.expanduser('~/.local/share/opencode-memory/memory.db')+'?mode=ro', uri=True); print(*c.execute('select seq, op, memory_id, session_id, reverted, reverted_by from memory_deltas order by seq desc limit 5').fetchall(), sep='\n')"
+python -X utf8 -c "import sqlite3,os; c=sqlite3.connect('file:'+os.path.expanduser('~/.local/share/opencode-memory/memory.db')+'?mode=ro', uri=True); print(*c.execute('select seq, op, memory_id, session_id, reverted, reverted_by from memory_deltas order by seq desc limit 5').fetchall(), sep='\n')"
 ```
 
 ## 7. Обновление

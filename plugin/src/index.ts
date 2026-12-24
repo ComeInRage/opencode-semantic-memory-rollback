@@ -21,6 +21,7 @@ import {
 } from './paths.js';
 import { parseRevertEvent, RevertScheduler } from './revert-events.js';
 import { RollbackRunner } from './runner.js';
+import { SessionRootResolver } from './session-root.js';
 import { leaseForTool, memoryToolName } from './tools.js';
 import { createWriteCtxWriter } from './write-ctx.js';
 
@@ -78,6 +79,7 @@ export default Plugin.define({
     log(`write-ctx backend: ${writer.backend} db=${dbPath()}`);
 
     const guard = new WriteCtxGuard({ writer, leaseFor: leaseForTool, log });
+    const roots = new SessionRootResolver(ctx.session, log);
 
     const beforeReg = await ctx.tool.hook('execute.before', async (ev) => {
       try {
@@ -86,9 +88,10 @@ export default Plugin.define({
             log(`[tools] before ${ev.tool} session=${ev.sessionID}`);
           }
         }
+        const sessionID = ev.sessionID ? await roots.resolve(ev.sessionID) : ev.sessionID;
         await guard.before({
           id: String(ev.id),
-          sessionID: ev.sessionID,
+          sessionID,
           tool: ev.tool,
           input: ev.input,
         });
@@ -104,9 +107,10 @@ export default Plugin.define({
             log(`[tools] after ${ev.tool} session=${ev.sessionID}`);
           }
         }
+        const sessionID = ev.sessionID ? await roots.resolve(ev.sessionID) : ev.sessionID;
         await guard.after({
           id: String(ev.id),
-          sessionID: ev.sessionID,
+          sessionID,
           tool: ev.tool,
           input: ev.input,
         });
@@ -123,8 +127,17 @@ export default Plugin.define({
     });
     const scheduler = new RevertScheduler(
       (ev) => {
-        log(`[revert] ${ev.kind} session=${ev.sessionID} message=${ev.messageID ?? '-'}`);
-        void runner.submit(ev);
+        void (async () => {
+          const root = await roots.resolve(ev.sessionID);
+          const normalized =
+            root === ev.sessionID ? ev : { ...ev, sessionID: root };
+          log(
+            `[revert] ${normalized.kind} session=${normalized.sessionID}` +
+              (root === ev.sessionID ? '' : ` (from ${ev.sessionID})`) +
+              ` message=${normalized.messageID ?? '-'}`,
+          );
+          await runner.submit(normalized);
+        })().catch((err) => log(`[revert] run failed: ${String(err)}`));
       },
       { debounceMs: 300, log },
     );
