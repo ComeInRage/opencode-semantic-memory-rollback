@@ -16,6 +16,7 @@ import { createLogger } from './log.js';
 import {
   pluginLogFile,
   pythonEnv,
+  pythonPath,
   resolvePython,
   scriptPath,
 } from './paths.js';
@@ -42,7 +43,7 @@ function checkSchemaAsync(python: string, installScript: string, log: (m: string
     child.on('exit', (code) => {
       if (code !== 0) {
         log(`[schema] add-on schema is missing or outdated (exit ${code}); run the bundled ` +
-          `scripts/install_deltas.py with python from PATH. ${out.trim().slice(0, 400)}`);
+          `scripts/install_deltas.py with the GSM_ROLLBACK_PYTHON interpreter. ${out.trim().slice(0, 400)}`);
       } else {
         log('[schema] add-on schema is up to date');
       }
@@ -64,8 +65,8 @@ export default Plugin.define({
       log(`python: ${resolved.executable} (opencode-semantic-memory ${resolved.version})`);
     } else {
       log(
-        '[warn] no Python interpreter with opencode-semantic-memory found in PATH; ' +
-          'activate the virtualenv with the product or install it globally',
+        `[warn] no Python interpreter with opencode-semantic-memory at ${pythonPath()}; ` +
+          'set GSM_ROLLBACK_PYTHON or install opencode-semantic-memory with its setup.sh',
       );
     }
 

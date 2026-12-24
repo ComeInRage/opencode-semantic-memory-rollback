@@ -54,15 +54,14 @@
 - Скрипты и общая библиотека надстройки уже входят в состав npm-пакета плагина
   и устанавливаются вместе с ним — отдельная установка не требуется.
 
-Если `opencode-semantic-memory` не найден в окружении, установка плагина
+Если `opencode-semantic-memory` не найден, установка плагина
 (`npm install`) завершается ошибкой с инструкцией: надстройка зависит от
 `opencode-semantic-memory`, а не наоборот.
 
 ## Быстрый старт
 
 Предполагается, что OpenCode и `opencode-semantic-memory` уже установлены и
-настроены, а `python` (или `python3`) из `PATH` — это интерпретатор, в котором
-установлен `opencode-semantic-memory` (глобально или в активированном venv).
+настроены.
 Подробности — в [`INSTALL.md`](INSTALL.md).
 
 ```powershell
@@ -71,6 +70,7 @@ npm install
 npm run build
 python scripts\install_deltas.py
 ```
+
 В `opencode.jsonc` добавьте плагин вторым
 элементом массива `plugin`:
 
@@ -89,27 +89,27 @@ python scripts\install_deltas.py
 }
 ```
 
-Адрес вычисляется при установке. По умолчанию порт `9825`, но его можно изменить, задав переменную окружения `GSM_ROLLBACK_PROXY_PORT`. Прокси-mcp нужен для перехвата обращений к инструментам `opencode-semantic-memory`. Демон `opencode-semantic-memory` остаётся на своём порту `9824`; прокси
-пересылает запросы к нему. Если адрес `memory`, на который нужно пересылать запросы из прокси, не соответствует значению по умолчанию, то адрес задается в переменной `GSM_ROLLBACK_UPSTREAM_URL`.
+Прокси перехватывает обращения к инструментам `opencode-semantic-memory` и
+пересылает их демону на порту `9824`. Порт прокси задаётся переменной
+`GSM_ROLLBACK_PROXY_PORT` (по умолчанию `9825`), адрес демона —
+`GSM_ROLLBACK_UPSTREAM_URL`.
 
 Перезапустите OpenCode.
 
 ## Команды
 
 `<plugin-dir>` — каталог `plugin` этого репозитория (после установки плагина
-через npm — каталог пакета плагина). `python` в командах — интерпретатор из
-`PATH`, в котором установлен `opencode-semantic-memory` (на Linux/macOS может
-называться `python3`). Команды можно запускать вручную и без OpenCode.
+через npm — каталог пакета плагина).
 
 ```text
-python <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> [--dry-run]
-python <plugin-dir>/scripts/ghmem_rollback.py --redo --session <sessionID> [--dry-run]
-python <plugin-dir>/scripts/ghmem_rollback.py --commit --session <sessionID>
-python <plugin-dir>/scripts/ghmem_rollback.py --status | --verify | --repair
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> [--dry-run]
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --redo --session <sessionID> [--dry-run]
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --commit --session <sessionID>
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --status | --verify | --repair
 
-python <plugin-dir>/scripts/install_deltas.py [--check | --uninstall]
-python <plugin-dir>/scripts/ghmem_mcp_proxy.py serve [--port 9825]
-python <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --restore DIR]
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/install_deltas.py [--check | --uninstall]
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_mcp_proxy.py serve [--port 9825]
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --restore DIR]
 ```
 
 | Скрипт | Назначение |
@@ -135,11 +135,13 @@ python <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --
 
 | Переменная | Назначение | Значение по умолчанию |
 |---|---|---|
-| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `~/.local/share/opencode-memory` |
+| `GSM_ROLLBACK_SHARE_DIR` | локальный каталог `share`; от него вычисляются данные, установка и база OpenCode | `~/.local/share` |
+| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory` |
 | `GSM_ROLLBACK_DB` | путь к `memory.db` | `<GSM_ROLLBACK_DATA_DIR>/memory.db` |
 | `GSM_ROLLBACK_VECTORS` | путь к каталогу LanceDB | `<GSM_ROLLBACK_DATA_DIR>/vectors` |
-| `GSM_ROLLBACK_STATE_DIR` | логи и lock-файл | `~/.local/state/opencode-memory` |
-| `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode | `~/.local/share/opencode/opencode.db` |
+| `GSM_ROLLBACK_STATE_DIR` | локальный каталог `state`; от него вычисляются логи, lock-файл и pid прокси (в `<GSM_ROLLBACK_STATE_DIR>/opencode-memory`) | `~/.local/state` |
+| `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode | `<GSM_ROLLBACK_SHARE_DIR>/opencode/opencode.db` |
+| `GSM_ROLLBACK_PYTHON` | интерпретатор, в котором установлен `opencode-semantic-memory` | `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory-install/.venv/bin/python` (Windows: `.venv\Scripts\python.exe`) |
 | `GSM_ROLLBACK_PROXY_PORT` | локальный порт MCP-прокси | `9825` |
 | `GSM_ROLLBACK_UPSTREAM_URL` | адрес демона `opencode-semantic-memory`, к которому прокси пересылает запросы | `http://127.0.0.1:<OPENCODE_MEMORY_PORT>` |
 
@@ -382,37 +384,24 @@ OpenCode присылает событие фиксации, а плагин з�
 ## Тесты
 
 Тестам не нужен установленный в OpenCode плагин надстройки и не нужны
-пользовательские данные: достаточно, чтобы `python` (или `python3`) из `PATH`
-имел установленный `opencode-semantic-memory`.
+пользовательские данные.
 
 ### Откуда берётся база для тестов
 
-Тесты не используют живую базу, её векторы или чужие бэкапы. Перед первым
-тестом `tests/support.py` сам создаёт во временном каталоге заготовку:
-
-- пустую базу по актуальной схеме `opencode-semantic-memory`
-  (`opencode_memory.storage.sqlite.SQLiteStorage`);
-- несколько тестовых записей в `memories` и их векторы (`EmbeddingEngine` и
-  `VectorStorage` из `opencode-semantic-memory`);
-- объекты надстройки в заготовке отсутствуют — их создают сами тесты.
-
-Для каждого теста заготовка копируется в отдельный временный каталог; после
-прогона временные каталоги удаляются. Каталог
-`~/.local/share/opencode-memory` и `~/.local/share/opencode-memory/backups`
-не читаются и не изменяются.
-
-Если `opencode-semantic-memory` не установлен в выбранном интерпретаторе, тесты
-завершатся ошибкой импорта — сначала установите `opencode-semantic-memory`.
+Тесты не используют живую базу, её векторы или бэкапы. Перед первым
+тестом `tests/support.py` сам создаёт во временном каталоге базу с несколькими тестовыми записями.
+Для каждого теста база копируется в отдельный временный каталог. После
+прогона временные каталоги удаляются.
 
 ### Команды запуска
 
 ```bash
 cd <path-to-repo>
 
-# Тесты скриптов: 44 теста
-python -m unittest discover -s tests -v
+# Тесты скриптов
+<GSM_ROLLBACK_PYTHON> -m unittest discover -s tests -v
 
-# Тесты плагина: 22 теста (после сборки из «Быстрого старта»)
+# Тесты плагина
 cd plugin
 npm test
 # или: node --test test/*.test.mjs
@@ -428,12 +417,13 @@ npm test
 | `tests/test_parallel.py` | параллельные сессии и дерево сессий: откат A не трогает B; фоновые записи вне прокси не попадают в журнал и не откатываются; записи субагента относятся к корневой сессии и накатываются через любого участника дерева; сдвиг границы отката сходится к состоянию выбранного сообщения; конфликт при накате оставляет дельту в ветке; фоновая вставка во время отслеживаемого вызова не приписывается сессии |
 | `tests/test_cli.py` | CLI `ghmem_rollback.py`: статус в JSON и код 0; неверные аргументы — код 2; чужая сессия и несуществующее сообщение — код 1 без изменений; `--dry-run` ничего не меняет; ожидание lock и перехват устаревшего lock; ротация и целостность полного бэкапа; сбой векторной фазы оставляет `pending_json`, `--repair` его доделывает |
 | `tests/test_install_deltas.py` | установка схемы в `memory.db`: идемпотентность, `--check` до/после установки, сохранение существующих дельт, отсутствие триггеров и таблицы метки сессии, `--uninstall` делает бэкап и удаляет только объекты надстройки |
-| `tests/test_paths.py` | вычисление путей по умолчанию: `memory.db` и `vectors/` следуют за `GSM_ROLLBACK_DATA_DIR`; явные `GSM_ROLLBACK_DB`, `GSM_ROLLBACK_VECTORS` и `GSM_ROLLBACK_STATE_DIR` переопределяют каталоги; файлы состояния и настройки прокси вычисляются от своих переменных |
+| `tests/test_paths.py` | вычисление путей: `GSM_ROLLBACK_SHARE_DIR` задаёт корень `share`, от которого вычисляются `GSM_ROLLBACK_DATA_DIR`, каталог установки, путь к интерпретатору и база OpenCode; `GSM_ROLLBACK_STATE_DIR` задаёт корень состояния, от которого вычисляются файлы состояния; явные `GSM_ROLLBACK_DB`, `GSM_ROLLBACK_VECTORS`, `GSM_ROLLBACK_OPENCODE_DB` и `GSM_ROLLBACK_PYTHON`; настройки прокси |
 
 ### Что проверяют тесты плагина
 
 | Файл | Что проверяет |
 |---|---|
+| `plugin/test/paths.test.mjs` | вычисление путей и пути к интерпретатору: значение по умолчанию от каталога `share`, зависимость данных, состояния и `.venv` от `GSM_ROLLBACK_SHARE_DIR` и `GSM_ROLLBACK_STATE_DIR`, независимое переопределение `GSM_ROLLBACK_DATA_DIR` и `GSM_ROLLBACK_PYTHON` |
 | `plugin/test/proxy.test.mjs` | запуск и проверка MCP-прокси: порт из переменной окружения, переиспользование уже запущенного прокси, запуск отдельного процесса с нужными аргументами, отсутствие интерпретатора, ошибка запуска, таймаут готовности, чтение `/health` по HTTP |
 | `plugin/test/revert-events.test.mjs` | разбор событий `session.revert.staged` / `cleared` / `committed` и debounce: сохраняется последнее событие сессии, `dispose` отменяет таймеры |
 | `plugin/test/runner.test.mjs` | запуск скрипта отката: соответствие событий аргументам CLI; операции одной сессии идут строго по очереди; зависший процесс убивается по таймауту; ошибка запуска не вешает очередь; без интерпретатора запуск не происходит |

@@ -15,55 +15,57 @@
   `~/projects/opencode-semantic-memory-rollback` или
   `C:\projects\opencode-semantic-memory-rollback`);
 - `<plugin-dir>` — каталог плагина: `<path-to-repo>/plugin` (после установки
-  через npm — каталог пакета плагина).
-
-`python` в командах — интерпретатор Python 3.11+ из `PATH`, в котором **уже
-установлен** `opencode-semantic-memory` (на Linux/macOS может называться
-`python3`).
+  через npm — каталог пакета плагина);
+- `<GSM_ROLLBACK_PYTHON>` — интерпретатор из переменной `GSM_ROLLBACK_PYTHON`
+  (по умолчанию из `.venv` установки `opencode-semantic-memory`, см. раздел 2).
 
 ## 1. Требования
 
 Устанавливаются пользователем самостоятельно:
 
 - OpenCode 2.x;
-- `opencode-semantic-memory` — установленный и настроенный сервер постоянной
-  памяти с основным плагином OpenCode;
-- Python 3.11+ с установленным `opencode-semantic-memory`;
+- `opencode-semantic-memory` — установленный через `scripts/setup.sh` (или
+  аналогично) сервер постоянной памяти с основным плагином OpenCode: каталог
+  `~/.local/share/opencode-memory-install` содержит `.venv` и собранный плагин;
+- Python 3.11+ внутри `.venv` установки `opencode-semantic-memory`;
 - Node.js 20+ и npm — для установки зависимостей и сборки плагина из исходников.
 
 Надстройка **не устанавливает** `opencode-semantic-memory` и не подтягивает его
 автоматически: она зависит от `opencode-semantic-memory`, а не наоборот. Если
-`opencode-semantic-memory` не найден в Python из `PATH`, установка плагина
-завершается ошибкой с инструкцией (см. раздел 3).
+интерпретатор с `opencode_memory` не найден в `GSM_ROLLBACK_PYTHON` или по
+пути `.venv` по умолчанию, установка плагина завершается ошибкой с инструкцией
+(см. раздел 3).
 
 Автоматически при `npm install` в `plugin/` ставится только необходимое для
 сборки плагина: `@opencode/plugin`, `typescript`, `@types/node`.
 
-## 2. Python из PATH
+## 2. Интерпретатор из `.venv`
 
 Скрипты надстройки используют классы `opencode-semantic-memory` (`VectorStorage`,
 `EmbeddingEngine`) и стандартную библиотеку, поэтому им нужен интерпретатор, в
-котором импортируется `opencode_memory`. Плагин и проверка `npm install` ищут
-только интерпретатор из `PATH`: `python3` (Linux/macOS), затем `python`.
-Опции в конфиге и отдельной переменной окружения для пути к Python нет.
+котором импортируется `opencode_memory`. Это интерпретатор из `.venv`, который
+создаёт `scripts/setup.sh` для `opencode-semantic-memory`.
+
+Плагин и проверка `npm install` не ищут Python в `PATH`. Они берут путь из
+`GSM_ROLLBACK_PYTHON`, а если переменная не задана — используют путь по
+умолчанию от `GSM_ROLLBACK_SHARE_DIR`:
+
+- Linux/macOS: `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory-install/.venv/bin/python`;
+- Windows: `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory-install/.venv\Scripts\python.exe`.
+
+Значение `GSM_ROLLBACK_SHARE_DIR` по умолчанию — `~/.local/share`.
 
 Проверить интерпретатор можно так:
 
 ```text
-python -c "import opencode_memory, importlib.metadata as m; print(m.version('opencode-semantic-memory'))"
+<GSM_ROLLBACK_PYTHON> -c "import opencode_memory, importlib.metadata as m; print(m.version('opencode-semantic-memory'))"
 ```
 
-Подходят оба варианта:
-
-- `opencode-semantic-memory` установлен в глобальный Python, который доступен в
-  `PATH` как `python` (или `python3`);
-- `opencode-semantic-memory` установлен в виртуальное окружение проекта — тогда
-  активируйте это окружение перед запуском OpenCode, чтобы его `python` оказался
-  первым в `PATH`.
-
-Если в `PATH` первым стоит другой Python без `opencode-semantic-memory`, проверка
-завершится ошибкой; активируйте нужный venv или установите
-`opencode-semantic-memory` в глобальный Python.
+Если `opencode-semantic-memory` установлен в другом месте, задайте
+`GSM_ROLLBACK_SHARE_DIR` (корень `share`, от которого вычисляются каталоги
+`opencode-memory` и `opencode-memory-install`) или явно укажите интерпретатор в
+`GSM_ROLLBACK_PYTHON`. Глобальная установка через `pip` не используется: она не
+содержит плагин OpenCode и не изолирует зависимости.
 
 ## 3. Сборка плагина
 
@@ -83,21 +85,23 @@ npm install
 npm run build
 ```
 
-При `npm install` запускается проверка (`postinstall`): она ищет интерпретатор,
-в котором импортируются `opencode_semantic_memory` (`opencode_memory`), и при
+При `npm install` запускается проверка (`postinstall`): она проверяет
+интерпретатор из `GSM_ROLLBACK_PYTHON` или `.venv` установки
+`opencode-semantic-memory` (путь по умолчанию описан в разделе 2) и при
 отсутствии `opencode-semantic-memory` завершает установку ошибкой:
 
 ```text
 opencode-semantic-memory-rollback: dependency check failed.
 ...
-Install opencode-semantic-memory first, for example:
-  python -m pip install opencode-semantic-memory
+Expected interpreter:
+  ...
+Set GSM_ROLLBACK_PYTHON to a Python interpreter that can import opencode_memory,
+or install opencode-semantic-memory with its setup.sh first.
 ```
 
 Ничего при этом не устанавливается — нужно сначала установить и настроить сам
-`opencode-semantic-memory` (по его инструкции) так, чтобы его Python был доступен
-в `PATH` (глобально или через активированный venv), а затем повторить
-`npm install`.
+`opencode-semantic-memory` (по его инструкции, через `scripts/setup.sh`), а затем
+повторить `npm install`.
 
 Проверка сборки: в `plugin/dist` появились `index.js`, `proxy.js`,
 `runner.js`, `revert-events.js`, `session-root.js`, `log.js`, `paths.js` и
@@ -132,10 +136,9 @@ Linux/macOS:
 ]
 ```
 
-Путь к плагину должен быть абсолютным. Интерпретатор Python плагин берёт из
-`PATH` процесса OpenCode; чтобы использовался `python` из venv, запускайте
-OpenCode из активированного окружения (или установите `opencode-semantic-memory`
-в глобальный `python`).
+Путь к плагину должен быть абсолютным. Интерпретатор берётся из
+`GSM_ROLLBACK_PYTHON` (по умолчанию — `.venv` установки
+`opencode-semantic-memory`, раздел 2).
 
 В том же файле переключите MCP-сервер памяти на локальный прокси надстройки:
 
@@ -150,27 +153,27 @@ OpenCode из активированного окружения (или уста
 пересылает запросы к нему и записывает изменения памяти с привязкой к сессии.
 Если у вас уже есть блок `"memory"` с URL `http://localhost:9824/mcp`, замените
 только URL. Прокси запускается плагином при старте OpenCode; вручную его можно
-запустить командой `python <plugin-dir>/scripts/ghmem_mcp_proxy.py serve`.
+запустить командой
+`<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_mcp_proxy.py serve`.
 
 ## 5. Установка таблиц в `memory.db`
 
 Демон останавливать не нужно: установщик делает одну короткую транзакцию.
-Скрипты лежат в каталоге плагина.
 
 Windows:
 
 ```powershell
-python <plugin-dir>\scripts\install_deltas.py --check
-python <plugin-dir>\scripts\install_deltas.py
-python <plugin-dir>\scripts\install_deltas.py --check
+<GSM_ROLLBACK_PYTHON> <plugin-dir>\scripts\install_deltas.py --check
+<GSM_ROLLBACK_PYTHON> <plugin-dir>\scripts\install_deltas.py
+<GSM_ROLLBACK_PYTHON> <plugin-dir>\scripts\install_deltas.py --check
 ```
 
 Linux/macOS:
 
 ```bash
-python <plugin-dir>/scripts/install_deltas.py --check
-python <plugin-dir>/scripts/install_deltas.py
-python <plugin-dir>/scripts/install_deltas.py --check
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/install_deltas.py --check
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/install_deltas.py
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/install_deltas.py --check
 ```
 
 До установки `--check` возвращает код 1 (`installed: false`), после установки —
@@ -185,8 +188,8 @@ python <plugin-dir>/scripts/install_deltas.py --check
 2. Проверьте статус и согласованность:
 
 ```text
-python <plugin-dir>/scripts/ghmem_rollback.py --status
-python <plugin-dir>/scripts/ghmem_rollback.py --verify
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --status
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --verify
 ```
 
 Ожидается:
@@ -207,11 +210,11 @@ python: <...> (opencode-semantic-memory <версия>)
 [schema] add-on schema is up to date
 ```
 
-Если вместо `python:` написано `no Python interpreter ... found`, проверьте,
-что `python` (или `python3`) из `PATH` импортирует `opencode_memory`. Если
-`opencode-semantic-memory` установлен в venv, активируйте его перед запуском
-OpenCode; если глобально — убедитесь, что глобальный Python первый в `PATH`.
-Если прокси не запустился, смотрите `~/.local/state/opencode-memory/mcp-proxy.log`.
+Если вместо `python:` написано `no Python interpreter ...`, проверьте, что путь
+из `GSM_ROLLBACK_PYTHON` или `.venv` установки `opencode-semantic-memory`
+существует и что этот интерпретатор импортирует `opencode_memory`. Фактический
+путь выводится в сообщении об ошибке. Если прокси не запустился, смотрите
+`~/.local/state/opencode-memory/mcp-proxy.log`.
 
 4. Живая проверка:
 
@@ -241,7 +244,7 @@ cd plugin
 npm install
 npm run build
 cd ..
-python plugin/scripts/install_deltas.py
+<GSM_ROLLBACK_PYTHON> plugin/scripts/install_deltas.py
 ```
 
 Перезапустите OpenCode.
@@ -250,25 +253,30 @@ python plugin/scripts/install_deltas.py
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных (БД и векторы) | `~/.local/share/opencode-memory` |
+| `GSM_ROLLBACK_SHARE_DIR` | локальный каталог `share`; от него вычисляются каталоги установки, данных и база OpenCode | `~/.local/share` |
+| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных (БД и векторы) | `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory` |
 | `GSM_ROLLBACK_DB` | путь к `memory.db` | `<GSM_ROLLBACK_DATA_DIR>/memory.db` |
 | `GSM_ROLLBACK_VECTORS` | путь к LanceDB | `<GSM_ROLLBACK_DATA_DIR>/vectors` |
-| `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode (только чтение) | `~/.local/share/opencode/opencode.db` |
-| `GSM_ROLLBACK_STATE_DIR` | каталог состояния: lock-файл, журналы, pid прокси (все файлы вычисляются от него) | `~/.local/state/opencode-memory` |
+| `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode (только чтение) | `<GSM_ROLLBACK_SHARE_DIR>/opencode/opencode.db` |
+| `GSM_ROLLBACK_PYTHON` | интерпретатор, в котором установлен `opencode-semantic-memory` | `<GSM_ROLLBACK_SHARE_DIR>/opencode-memory-install/.venv/bin/python` (Windows: `.venv\Scripts\python.exe`) |
+| `GSM_ROLLBACK_STATE_DIR` | локальный каталог `state`; от него вычисляются логи, lock-файл и pid прокси (в `<GSM_ROLLBACK_STATE_DIR>/opencode-memory`) | `~/.local/state` |
 | `GSM_ROLLBACK_PROXY_PORT` | локальный порт MCP-прокси | `9825` |
 | `GSM_ROLLBACK_UPSTREAM_URL` | адрес демона `opencode-semantic-memory`, к которому пересылает прокси | `http://127.0.0.1:9824` (учитывает `OPENCODE_MEMORY_PORT`) |
 
-`GSM_ROLLBACK_DB` и `GSM_ROLLBACK_VECTORS` по умолчанию вычисляются от
-`GSM_ROLLBACK_DATA_DIR`; если задать только базовый каталог данных, `memory.db`
-и `vectors/` переедут вместе с ним. `GSM_ROLLBACK_STATE_DIR` задаёт отдельный
-каталог состояния; lock-файл, журналы и pid прокси вычисляются от него.
+`GSM_ROLLBACK_DATA_DIR`, `GSM_ROLLBACK_OPENCODE_DB` и путь к интерпретатору по
+умолчанию вычисляются от `GSM_ROLLBACK_SHARE_DIR`. Если задать только
+`GSM_ROLLBACK_SHARE_DIR`, каталоги данных, установки и база OpenCode переедут
+вместе с ним. `GSM_ROLLBACK_DB`, `GSM_ROLLBACK_VECTORS` и
+`GSM_ROLLBACK_PYTHON` переопределяют соответствующие пути независимо.
+`GSM_ROLLBACK_STATE_DIR` задаёт корень состояния; файлы состояния лежат в
+`<GSM_ROLLBACK_STATE_DIR>/opencode-memory`.
 
 ## 9. Логи и диагностика
 
 | Файл | Что пишет |
 |---|---|
 | `~/.local/state/opencode-memory/rollback.log` | журнал операций CLI: параметры, результат JSON, ошибки |
-| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный python из PATH, запуск прокси, события revert, запуски |
+| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный интерпретатор (`GSM_ROLLBACK_PYTHON` или `.venv`), запуск прокси, события revert, запуски |
 | `~/.local/state/opencode-memory/mcp-proxy.log` | лог MCP-прокси: запуск, привязка изменений памяти, ошибки атрибуции |
 | `~/.local/state/opencode-memory/mcp-proxy.pid` | pid и порт запущенного MCP-прокси |
 | `~/.local/state/opencode-memory/rollback.lock` | lock-файл (pid, время) на время операции |
@@ -277,9 +285,9 @@ python plugin/scripts/install_deltas.py
 Полезные команды:
 
 ```text
-python <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> --dry-run
-python <plugin-dir>/scripts/ghmem_rollback.py --repair
-python <plugin-dir>/scripts/ghmem_backup.py --cold
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> --dry-run
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_rollback.py --repair
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/ghmem_backup.py --cold
 ```
 
 Коды возврата `ghmem_rollback.py`: `0` — успех; `1` — ошибка, ничего не изменено
@@ -302,7 +310,7 @@ python <plugin-dir>/scripts/ghmem_backup.py --cold
 3. При необходимости удалите объекты надстройки из `memory.db`:
 
 ```text
-python <plugin-dir>/scripts/install_deltas.py --uninstall
+<GSM_ROLLBACK_PYTHON> <plugin-dir>/scripts/install_deltas.py --uninstall
 ```
 
 Команда сначала делает автобэкап `memory.db`, затем удаляет служебные таблицы
@@ -313,9 +321,9 @@ python <plugin-dir>/scripts/install_deltas.py --uninstall
 
 ## 11. Тесты
 
-Тестам нужен `python` (или `python3`) из `PATH` с установленным
-`opencode-semantic-memory`; установленный плагин надстройки в OpenCode не
-требуется. Живая база, её векторы и пользовательские бэкапы не используются.
+Тестам нужен `<GSM_ROLLBACK_PYTHON>`; установленный плагин надстройки в
+OpenCode не требуется. Живая база, её векторы и пользовательские бэкапы не
+используются.
 
 Для каждого теста `tests/support.py` создаёт отдельную временную базу по схеме
 `opencode-semantic-memory` (`SQLiteStorage`) с тестовыми записями и векторами
@@ -323,7 +331,7 @@ python <plugin-dir>/scripts/install_deltas.py --uninstall
 
 ```bash
 cd <path-to-repo>
-python -m unittest discover -s tests -v
+<GSM_ROLLBACK_PYTHON> -m unittest discover -s tests -v
 cd plugin
 npm test
 ```

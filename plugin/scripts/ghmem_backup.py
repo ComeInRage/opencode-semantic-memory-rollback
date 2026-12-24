@@ -41,7 +41,7 @@ Usage
   python ghmem_backup.py --keep 20           # retention (default 10)
 
 Backups go to `<data-dir>/backups/ghmem_backup_<YYYYmmdd_HHMMSS>/`.
-Run it with the product virtualenv.
+Run it with the setup.sh virtualenv (or the interpreter from GSM_ROLLBACK_PYTHON).
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ def _db_counts(db_path: Path) -> dict:
 
 def _service_pids() -> dict[str, int | None]:
     pids: dict[str, int | None] = {}
-    for name in ("server", "worker"):
+    for name in ("server", "daemon", "worker"):
         pid_file = STATE_DIR / f"{name}.pid"
         pid = None
         if pid_file.exists():
@@ -134,7 +134,7 @@ def _service_pids() -> dict[str, int | None]:
 
 
 def _stop_services() -> None:
-    """Stop the memory server and worker processes listed in the pid files."""
+    """Stop the memory server, daemon and worker processes listed in the pid files."""
     for name, pid in _service_pids().items():
         if not pid:
             continue

@@ -4,11 +4,13 @@
  * The plugin ships its Python scripts and shared implementation modules inside
  * its own package (<plugin>/scripts, <plugin>/scripts/impl), so installing the
  * plugin via npm delivers the whole add-on. The only Python-side prerequisite is
- * the product opencode-semantic-memory itself, which must already be installed
- * in the Python interpreter available on PATH.
+ * opencode-semantic-memory installed into the virtualenv created by setup.sh.
  *
- * The plugin never assumes a fixed virtualenv path: it probes the first
- * `python3` (POSIX) / `python` on PATH that can import opencode_memory.
+ * The interpreter path can be overridden with GSM_ROLLBACK_PYTHON. By default
+ * it is SHARE_DIR/opencode-memory-install/.venv/bin/python on POSIX and
+ * SHARE_DIR/opencode-memory-install/.venv/Scripts/python.exe on Windows, where
+ * SHARE_DIR is GSM_ROLLBACK_SHARE_DIR (default ~/.local/share). The plugin does
+ * not search PATH.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -35,22 +37,41 @@ export function homeDir(): string {
   return process.env.USERPROFILE || process.env.HOME || homedir();
 }
 
+/** Local share root, e.g. ~/.local/share (or GSM_ROLLBACK_SHARE_DIR). */
+export function shareDir(): string {
+  return process.env.GSM_ROLLBACK_SHARE_DIR || join(homeDir(), '.local', 'share');
+}
+
+/** opencode-memory-install directory (clone + virtualenv + built plugin). */
+export function installDir(): string {
+  return join(shareDir(), 'opencode-memory-install');
+}
+
+/** Python interpreter that can import opencode_memory (or GSM_ROLLBACK_PYTHON). */
+export function pythonPath(): string {
+  if (process.env.GSM_ROLLBACK_PYTHON) return process.env.GSM_ROLLBACK_PYTHON;
+  const venv = join(installDir(), '.venv');
+  return process.platform === 'win32'
+    ? join(venv, 'Scripts', 'python.exe')
+    : join(venv, 'bin', 'python');
+}
+
 export function dataDir(): string {
-  return (
-    process.env.GSM_ROLLBACK_DATA_DIR ||
-    join(homeDir(), '.local', 'share', 'opencode-memory')
-  );
+  return process.env.GSM_ROLLBACK_DATA_DIR || join(shareDir(), 'opencode-memory');
 }
 
 export function dbPath(): string {
   return process.env.GSM_ROLLBACK_DB || join(dataDir(), 'memory.db');
 }
 
+/** Local state root, e.g. ~/.local/state (or GSM_ROLLBACK_STATE_DIR). */
+export function stateRoot(): string {
+  return process.env.GSM_ROLLBACK_STATE_DIR || join(homeDir(), '.local', 'state');
+}
+
+/** State directory with lock, logs and proxy pid. */
 export function stateDir(): string {
-  return (
-    process.env.GSM_ROLLBACK_STATE_DIR ||
-    join(homeDir(), '.local', 'state', 'opencode-memory')
-  );
+  return join(stateRoot(), 'opencode-memory');
 }
 
 export function pluginLogFile(): string {
@@ -102,19 +123,10 @@ function probePython(command: string): ResolvedPython | null {
 }
 
 /**
- * Find a Python interpreter on PATH that has opencode-semantic-memory
- * importable. Returns null when none is found.
+ * Probe the configured interpreter (GSM_ROLLBACK_PYTHON or the setup.sh
+ * virtualenv default). Returns null when it is missing or cannot import
+ * opencode_memory.
  */
 export function resolvePython(): ResolvedPython | null {
-  const candidates: string[] = [];
-  const add = (c: string) => {
-    if (!candidates.includes(c)) candidates.push(c);
-  };
-  if (process.platform !== 'win32') add('python3');
-  add('python');
-  for (const command of candidates) {
-    const found = probePython(command);
-    if (found) return found;
-  }
-  return null;
+  return probePython(pythonPath());
 }

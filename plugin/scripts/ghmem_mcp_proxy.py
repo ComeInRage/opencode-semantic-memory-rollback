@@ -516,10 +516,16 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self._handle("OPTIONS")
 
 
+class ProxyHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows SO_REUSEADDR allows a second process to bind the same port,
+    # which defeats the single-instance health check.
+    allow_reuse_address = os.name != "nt"
+
+
 def create_server(config: ProxyConfig) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((config.host, config.port), ProxyHandler)
+    httpd = ProxyHTTPServer((config.host, config.port), ProxyHandler)
     httpd.config = config  # type: ignore[attr-defined]
-    httpd.daemon_threads = True
     config.port = int(httpd.server_address[1])
     return httpd
 

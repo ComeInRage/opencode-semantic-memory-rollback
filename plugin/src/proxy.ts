@@ -105,7 +105,10 @@ export async function ensureProxy(opts: EnsureProxyOptions): Promise<boolean> {
   }
 
   if (!opts.python) {
-    opts.log('[warn] cannot start MCP proxy: no Python interpreter with opencode-semantic-memory found');
+    opts.log(
+      `[warn] cannot start MCP proxy: no Python interpreter with opencode-semantic-memory ` +
+        `(set GSM_ROLLBACK_PYTHON or run setup.sh)`,
+    );
     return false;
   }
 
