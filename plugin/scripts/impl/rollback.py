@@ -1,8 +1,9 @@
 """Rollback / redo of persistent memory driven by OpenCode session revert.
 
-SQLite is the source of truth. Every change to ``memories`` is logged by
-triggers in ``memory_deltas`` (see ``deltas.py``). This module replays that
-log backwards (rollback) or forwards again (redo).
+SQLite is the source of truth. Every change to ``memories`` is logged in
+``memory_deltas`` by the MCP proxy of the add-on (see ``attribution.py``) after
+the memory tool returns. This module replays that log backwards (rollback) or
+forwards again (redo).
 
 A session tree is identified by its root session: OpenCode subagents carry a
 ``parent_id`` and belong to the root session, so their deltas roll back and
@@ -42,10 +43,12 @@ from typing import Any
 from .deltas import (
     ARCHIVE_COLUMNS,
     MEMORY_COLUMNS,
+    NOW_MS,
     SCHEMA_VERSION,
     TEXT_COLUMNS,
 )
 from .paths import opencode_db_path
+from .sessions import read_session_parents, root_from_parents, session_scope
 
 logger = logging.getLogger(__name__)
 
@@ -164,52 +167,13 @@ class MemoryRollback:
 
     def _session_parents(self) -> dict[str, str | None]:
         """Map OpenCode session id -> parent id (empty when unavailable)."""
-        if not self.opencode_db.is_file():
-            return {}
-        try:
-            conn = sqlite3.connect(
-                f"file:{self.opencode_db.as_posix()}?mode=ro", uri=True
-            )
-        except sqlite3.Error:
-            return {}
-        try:
-            tables = {
-                r[0]
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
-                ).fetchall()
-            }
-            table = (
-                "session_v2"
-                if "session_v2" in tables
-                else ("session" if "session" in tables else None)
-            )
-            if table is None:
-                return {}
-            rows = conn.execute(f"SELECT id, parent_id FROM {table}").fetchall()
-            return {
-                str(r[0]): (str(r[1]) if r[1] else None)
-                for r in rows
-                if r[0] is not None
-            }
-        except sqlite3.Error:
-            return {}
-        finally:
-            conn.close()
+        return read_session_parents(self.opencode_db)
 
     @staticmethod
     def _root_from_parents(
         parents: dict[str, str | None], session_id: str
     ) -> str:
-        current = session_id
-        seen: set[str] = set()
-        while current in parents and parents[current] and current not in seen:
-            seen.add(current)
-            parent = parents[current]
-            if parent == current:
-                break
-            current = parent
-        return current
+        return root_from_parents(parents, session_id)
 
     def session_scope(self, session_id: str | None) -> tuple[str | None, set[str]]:
         """Return (root session, root + all its subagent sessions).
@@ -217,15 +181,7 @@ class MemoryRollback:
         Without a readable OpenCode database the session is its own root and
         the only member of its scope.
         """
-        if not session_id:
-            return None, set()
-        parents = self._session_parents()
-        root = self._root_from_parents(parents, session_id)
-        family = {root, session_id}
-        for sid in parents:
-            if self._root_from_parents(parents, sid) == root:
-                family.add(sid)
-        return root, family
+        return session_scope(self.opencode_db, session_id)
 
     def session_root(self, session_id: str | None) -> str | None:
         return self.session_scope(session_id)[0]
@@ -625,7 +581,6 @@ class MemoryRollback:
             before = self._snapshot(conn, ids)
             conn.execute("BEGIN IMMEDIATE")
             try:
-                conn.execute("UPDATE memory_rollback_state SET active = 1 WHERE id = 1")
                 replayed, conflicts = self._apply_redo_in_txn(conn, root, family)
                 deltas = self._apply_rollback_in_txn(conn, boundary_ms, root, family)
                 after = self._snapshot(conn, set(before))
@@ -636,7 +591,7 @@ class MemoryRollback:
                     else None
                 )
                 conn.execute(
-                    "UPDATE memory_rollback_state SET active = 0, pending_json = ? "
+                    "UPDATE memory_rollback_state SET pending_json = ? "
                     "WHERE id = 1",
                     (pending,),
                 )
@@ -688,7 +643,6 @@ class MemoryRollback:
             before = self._snapshot(conn, ids)
             conn.execute("BEGIN IMMEDIATE")
             try:
-                conn.execute("UPDATE memory_rollback_state SET active = 1 WHERE id = 1")
                 applied, conflicts = self._apply_redo_in_txn(conn, root, family)
                 after = self._snapshot(conn, set(before))
                 work = self._plan_work(before, after)
@@ -698,7 +652,7 @@ class MemoryRollback:
                     else None
                 )
                 conn.execute(
-                    "UPDATE memory_rollback_state SET active = 0, pending_json = ? "
+                    "UPDATE memory_rollback_state SET pending_json = ? "
                     "WHERE id = 1",
                     (pending,),
                 )
@@ -753,11 +707,14 @@ class MemoryRollback:
 
         Reverted deltas (redo branches) are never removed by GC.
         """
-        cutoff_ms = int((datetime.now(UTC).timestamp() - max_age_days * 86400) * 1000)
         conn = self._connect()
         try:
+            cutoff_ms = conn.execute(
+                f"SELECT {NOW_MS} - ?",
+                (int(max_age_days * 86400 * 1000),),
+            ).fetchone()[0]
             cur = conn.execute(
-                "DELETE FROM memory_deltas WHERE reverted = 0 AND created_ms < ?",
+                "DELETE FROM memory_deltas WHERE reverted = 0 AND created_ms <= ?",
                 (cutoff_ms,),
             )
             deleted = cur.rowcount
@@ -788,13 +745,6 @@ class MemoryRollback:
                 )
             }
             pending = self._load_pending(conn)
-            triggers = {
-                r[0]
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-                    "AND name LIKE 'memories_delta_%'"
-                )
-            }
             schema_version = None
             if self._table_exists(conn, "memory_rollback_meta"):
                 row = conn.execute(
@@ -802,26 +752,6 @@ class MemoryRollback:
                 ).fetchone()
                 if row:
                     schema_version = int(row[0])
-            ctx: dict[str, Any] = {}
-            if self._table_exists(conn, "memory_write_ctx"):
-                row = conn.execute(
-                    "SELECT session_id, ts_ms, lease_ms FROM memory_write_ctx WHERE id = 1"
-                ).fetchone()
-                if row:
-                    now_ms = conn.execute(
-                        "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
-                    ).fetchone()[0]
-                    fresh = bool(
-                        row["session_id"]
-                        and row["ts_ms"] is not None
-                        and row["ts_ms"] + (row["lease_ms"] or 60000) >= now_ms
-                    )
-                    ctx = {
-                        "session_id": row["session_id"],
-                        "ts_ms": row["ts_ms"],
-                        "lease_ms": row["lease_ms"],
-                        "fresh": fresh,
-                    }
         finally:
             conn.close()
         return {
@@ -834,8 +764,6 @@ class MemoryRollback:
             "reverted_branches": branches,
             "oldest_ms": oldest,
             "pending_vectors": pending.as_dict(),
-            "triggers": sorted(triggers),
-            "write_ctx": ctx,
         }
 
     # ------------------------------------------------------------------ #

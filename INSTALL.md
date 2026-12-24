@@ -99,10 +99,10 @@ Install opencode-semantic-memory first, for example:
 в `PATH` (глобально или через активированный venv), а затем повторить
 `npm install`.
 
-Проверка сборки: в `plugin/dist` появились `index.js`, `tools.js`,
-`ctx-guard.js`, `runner.js`, `write-ctx.js` и другие модули. В npm-пакет
-(`files` в `plugin/package.json`) входят `dist`, `index.js` и `scripts`
-(включая общие модули в `scripts/impl`).
+Проверка сборки: в `plugin/dist` появились `index.js`, `proxy.js`,
+`runner.js`, `revert-events.js`, `session-root.js`, `log.js`, `paths.js` и
+другие модули. В npm-пакет (`files` в `plugin/package.json`) входят `dist`,
+`index.js` и `scripts` (включая общие модули в `scripts/impl`).
 
 ## 4. Подключение в OpenCode
 
@@ -137,7 +137,22 @@ Linux/macOS:
 OpenCode из активированного окружения (или установите `opencode-semantic-memory`
 в глобальный `python`).
 
-## 5. Установка таблиц и триггеров в `memory.db`
+В том же файле переключите MCP-сервер памяти на локальный прокси надстройки:
+
+```jsonc
+"memory": {
+  "type": "remote",
+  "url": "http://127.0.0.1:9825/mcp"
+}
+```
+
+Демон `opencode-semantic-memory` продолжает слушать свой порт `9824`; прокси
+пересылает запросы к нему и записывает изменения памяти с привязкой к сессии.
+Если у вас уже есть блок `"memory"` с URL `http://localhost:9824/mcp`, замените
+только URL. Прокси запускается плагином при старте OpenCode; вручную его можно
+запустить командой `python <plugin-dir>/scripts/ghmem_mcp_proxy.py serve`.
+
+## 5. Установка таблиц в `memory.db`
 
 Демон останавливать не нужно: установщик делает одну короткую транзакцию.
 Скрипты лежат в каталоге плагина.
@@ -159,10 +174,12 @@ python <plugin-dir>/scripts/install_deltas.py --check
 ```
 
 До установки `--check` возвращает код 1 (`installed: false`), после установки —
-код 0 (`up_to_date: true`). Установщик создаёт в `memory.db` служебные таблицы и
-триггеры надстройки и запоминает версию её схемы. Служебные таблицы и версия
-схемы `opencode-semantic-memory` не изменяются. Повторный запуск ничего не
-меняет; существующий журнал изменений сохраняется.
+код 0 (`up_to_date: true`). Установщик создаёт в `memory.db` служебные таблицы
+надстройки и запоминает версию её схемы. При обновлении со старой версии
+установщик делает резервную копию `memory.db`, удаляет устаревшие триггеры и
+таблицу метки сессии и сохраняет существующий журнал изменений. Служебные
+таблицы и версия схемы `opencode-semantic-memory` не изменяются. Повторный запуск
+ничего не меняет.
 
 ## 6. Перезапуск и проверка
 
@@ -176,8 +193,9 @@ python <plugin-dir>/scripts/ghmem_rollback.py --verify
 
 Ожидается:
 
-- в `--status`: `"installed": true` и актуальная версия схемы надстройки;
-- в `--verify`: `"fts_ok": true` и пустой `orphan_vectors`.
+- в `--status`: `"installed": true` и версия схемы надстройки `3`;
+- в `--verify`: `"fts_ok": true` и пустой `orphan_vectors`;
+- `http://127.0.0.1:9825/health` отвечает JSON с `"service": "opencode-semantic-memory-rollback-proxy"`.
 
 3. В логе плагина
    `~/.local/state/opencode-memory/rollback-plugin.log` (Windows:
@@ -187,6 +205,7 @@ python <plugin-dir>/scripts/ghmem_rollback.py --verify
 ```text
 plugin starting
 python: <...> (opencode-semantic-memory <версия>)
+[proxy] started on 127.0.0.1:9825 (pid ...)
 [schema] add-on schema is up to date
 ```
 
@@ -194,6 +213,7 @@ python: <...> (opencode-semantic-memory <версия>)
 что `python` (или `python3`) из `PATH` импортирует `opencode_memory`. Если
 `opencode-semantic-memory` установлен в venv, активируйте его перед запуском
 OpenCode; если глобально — убедитесь, что глобальный Python первый в `PATH`.
+Если прокси не запустился, смотрите `~/.local/state/opencode-memory/mcp-proxy.log`.
 
 4. Живая проверка:
 
@@ -206,10 +226,13 @@ OpenCode; если глобально — убедитесь, что глоба�
 - отправьте новый запрос после revert — возможность наката исчезнет.
 
 Запись, сделанная субагентом, относится к корневой сессии и откатывается вместе
-с ней. Записи без привязки к сессии (фоновые задачи, ручной CLI
-`opencode-semantic-memory`, сбой привязки) при откате остаются в памяти.
+с ней. Записи в обход MCP-прокси (фоновые задачи, ручной CLI
+`opencode-semantic-memory`, прямые обращения к порту `9824`) не попадают в журнал
+и при откате остаются в памяти. Сложные массовые операции и `workflow` также не
+отслеживаются и не откатываются.
 
-Подробности операций пишутся в журнал `~/.local/state/opencode-memory/rollback.log`.
+Подробности операций пишутся в журнал `~/.local/state/opencode-memory/rollback.log`,
+сообщения MCP-прокси — в `~/.local/state/opencode-memory/mcp-proxy.log`.
 
 ## 7. Обновление
 
@@ -234,15 +257,17 @@ python plugin/scripts/install_deltas.py
 | `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `~/.local/share/opencode-memory` |
 | `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode (только чтение) | `~/.local/share/opencode/opencode.db` |
 | `GSM_ROLLBACK_STATE_DIR` | логи и lock-файл | `~/.local/state/opencode-memory` |
-| `OPENCODE_MEMORY_ROLLBACK_WRITE_TOOLS` | переопределить список пишущих инструментов (имена через запятую) | встроенный список |
-| `OPENCODE_MEMORY_ROLLBACK_LOG_TOOLS` | `1` — писать в лог каждый вызов инструмента памяти | выключено |
+| `GSM_ROLLBACK_PROXY_PORT` | локальный порт MCP-прокси | `9825` |
+| `GSM_ROLLBACK_UPSTREAM_URL` | адрес демона `opencode-semantic-memory`, к которому пересылает прокси | `http://127.0.0.1:9824` (учитывает `OPENCODE_MEMORY_PORT`) |
 
 ## 9. Логи и диагностика
 
 | Файл | Что пишет |
 |---|---|
 | `~/.local/state/opencode-memory/rollback.log` | журнал операций CLI: параметры, результат JSON, ошибки |
-| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный python из PATH, backend метки, события revert, запуски |
+| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный python из PATH, запуск прокси, события revert, запуски |
+| `~/.local/state/opencode-memory/mcp-proxy.log` | лог MCP-прокси: запуск, привязка изменений памяти, ошибки атрибуции |
+| `~/.local/state/opencode-memory/mcp-proxy.pid` | pid и порт запущенного MCP-прокси |
 | `~/.local/state/opencode-memory/rollback.lock` | lock-файл (pid, время) на время операции |
 | `~/.local/share/opencode-memory/backups/ghmem_backup_*` | полные бэкапы каталога данных, созданные командой `ghmem_backup.py` |
 
@@ -267,17 +292,19 @@ python <plugin-dir>/scripts/ghmem_backup.py --cold
 ## 10. Удаление
 
 1. Уберите элемент надстройки из массива `plugin` в конфигурации OpenCode
-   (оставьте только основной плагин `opencode-semantic-memory`).
-2. Перезапустите OpenCode.
+   (оставьте только основной плагин `opencode-semantic-memory`) и верните
+   MCP-серверу памяти прямой адрес демона `http://localhost:9824/mcp`.
+2. Перезапустите OpenCode. Запущенный MCP-прокси надстройки можно остановить,
+   завершив процесс с pid из `~/.local/state/opencode-memory/mcp-proxy.pid`.
 3. При необходимости удалите объекты надстройки из `memory.db`:
 
 ```text
 python <plugin-dir>/scripts/install_deltas.py --uninstall
 ```
 
-Команда сначала делает автобэкап `memory.db`, затем удаляет служебные таблицы и
-триггеры надстройки. **Журнал изменений при этом теряется**; таблицы и версия
-схемы `opencode-semantic-memory` не затрагиваются.
+Команда сначала делает автобэкап `memory.db`, затем удаляет служебные таблицы
+надстройки и устаревшие триггеры, если они остались. **Журнал изменений при этом
+теряется**; таблицы и версия схемы `opencode-semantic-memory` не затрагиваются.
 
 4. Каталог репозитория или пакета плагина можно удалить.
 

@@ -2,28 +2,27 @@
  * opencode-semantic-memory-rollback — OpenCode plugin add-on.
  *
  * Catches session.revert.staged / cleared / committed and runs the bundled
- * rollback script; marks memory-writing tool calls with the calling session so
- * the SQLite delta triggers attribute changes to the right session.
+ * rollback script. Memory-writing MCP calls are intercepted by the bundled
+ * local MCP proxy, which attributes them to the calling session before the
+ * tool response reaches OpenCode; the plugin itself only ensures the proxy is
+ * running and checks the add-on schema.
  *
  * The product (opencode-semantic-memory package, main plugin, daemon) is not
  * modified and is required to be installed and running.
  */
 import { spawn } from 'node:child_process';
 import { Plugin } from '@opencode/plugin';
-import { WriteCtxGuard } from './ctx-guard.js';
 import { createLogger } from './log.js';
 import {
-  dbPath,
   pluginLogFile,
   pythonEnv,
   resolvePython,
   scriptPath,
 } from './paths.js';
+import { ensureProxy, resolveProxyPort } from './proxy.js';
 import { parseRevertEvent, RevertScheduler } from './revert-events.js';
 import { RollbackRunner } from './runner.js';
 import { SessionRootResolver } from './session-root.js';
-import { leaseForTool, memoryToolName } from './tools.js';
-import { createWriteCtxWriter } from './write-ctx.js';
 
 function checkSchemaAsync(python: string, installScript: string, log: (m: string) => void): void {
   try {
@@ -70,54 +69,19 @@ export default Plugin.define({
       );
     }
 
-    const writer = await createWriteCtxWriter({
-      dbPath: dbPath(),
-      python,
-      helperScript: scriptPath('ghmem_write_ctx.py'),
-      log,
-    });
-    log(`write-ctx backend: ${writer.backend} db=${dbPath()}`);
+    const proxyPort = resolveProxyPort();
+    try {
+      await ensureProxy({
+        python,
+        script: scriptPath('ghmem_mcp_proxy.py'),
+        port: proxyPort,
+        log,
+      });
+    } catch (err) {
+      log(`[proxy] startup error: ${String(err).slice(0, 300)}`);
+    }
 
-    const guard = new WriteCtxGuard({ writer, leaseFor: leaseForTool, log });
     const roots = new SessionRootResolver(ctx.session, log);
-
-    const beforeReg = await ctx.tool.hook('execute.before', async (ev) => {
-      try {
-        if (process.env.OPENCODE_MEMORY_ROLLBACK_LOG_TOOLS === '1') {
-          if (memoryToolName(ev.tool, ev.input) !== null) {
-            log(`[tools] before ${ev.tool} session=${ev.sessionID}`);
-          }
-        }
-        const sessionID = ev.sessionID ? await roots.resolve(ev.sessionID) : ev.sessionID;
-        await guard.before({
-          id: String(ev.id),
-          sessionID,
-          tool: ev.tool,
-          input: ev.input,
-        });
-      } catch (err) {
-        log(`[hook] execute.before failed: ${String(err).slice(0, 300)}`);
-      }
-    });
-
-    const afterReg = await ctx.tool.hook('execute.after', async (ev) => {
-      try {
-        if (process.env.OPENCODE_MEMORY_ROLLBACK_LOG_TOOLS === '1') {
-          if (memoryToolName(ev.tool, ev.input) !== null) {
-            log(`[tools] after ${ev.tool} session=${ev.sessionID}`);
-          }
-        }
-        const sessionID = ev.sessionID ? await roots.resolve(ev.sessionID) : ev.sessionID;
-        await guard.after({
-          id: String(ev.id),
-          sessionID,
-          tool: ev.tool,
-          input: ev.input,
-        });
-      } catch (err) {
-        log(`[hook] execute.after failed: ${String(err).slice(0, 300)}`);
-      }
-    });
 
     const runner = new RollbackRunner({
       python,
@@ -165,18 +129,6 @@ export default Plugin.define({
       log('plugin stopping');
       scheduler.dispose();
       controller.abort();
-      try {
-        await guard.dispose();
-      } catch {
-        /* ignore */
-      }
-      try {
-        await beforeReg.dispose();
-        await afterReg.dispose();
-      } catch {
-        /* ignore */
-      }
-      writer.close?.();
       log('plugin stopped');
     };
   },

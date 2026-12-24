@@ -49,19 +49,20 @@ class MemoryRollbackTest(unittest.TestCase):
         p_upd, p_del, p_arch = with_vectors[:3]
         originals = {i: dict(S.row(conn, i)) for i in (p_upd, p_del, p_arch)}
 
-        self.assertTrue(S.acquire_ctx(conn, SESSION))
         boundary_ms = int(time.time() * 1000) - 1000  # before all test writes
 
         # --- writes a session makes inside the reverted range ---------------
-        new_id = S.insert_memory(conn, "rollback probe alpha")
-        S.update_content(conn, p_upd, "rollback probe CHANGED")
-        S.delete_memory(conn, p_del)
-        S.archive_memory(conn, p_arch, "test archive")
+        new_id = S.attributed_remember(conn, SESSION, "rollback probe alpha")
+        S.attributed_update(conn, SESSION, p_upd, "rollback probe CHANGED")
+        S.attributed_delete(conn, SESSION, p_del)
+        S.attributed_archive(conn, SESSION, p_arch, "test archive")
         # Sleep across a whole second so created_ms separates the ranges.
         time.sleep(1.1)
         after_boundary = int(time.time() * 1000)
         time.sleep(0.05)
-        outside_id = S.insert_memory(conn, "rollback probe AFTER boundary range")
+        outside_id = S.attributed_remember(
+            conn, SESSION, "rollback probe AFTER boundary range"
+        )
 
         deltas = conn.execute("SELECT * FROM memory_deltas ORDER BY seq").fetchall()
         ops = [d["op"] for d in deltas]
@@ -136,7 +137,7 @@ class MemoryRollbackTest(unittest.TestCase):
         vids = S.vector_ids(tool)
         self.assertNotIn(new_id, vids)
         self.assertTrue({p_del, p_arch} <= vids)
-        fresh = S.insert_memory(conn, "rollback probe epsilon")
+        fresh = S.attributed_remember(conn, SESSION, "rollback probe epsilon")
         self.assertEqual(
             conn.execute("SELECT COUNT(*) FROM memory_deltas WHERE reverted=1").fetchone()[0], 0
         )
@@ -157,7 +158,7 @@ class MemoryRollbackTest(unittest.TestCase):
 
         # --- retention -------------------------------------------------------
         n_before = tool.status()["deltas"]
-        S.insert_memory(conn, "rollback probe zeta")
+        S.attributed_remember(conn, SESSION, "rollback probe zeta")
         res = tool.gc(max_age_days=0)
         self.assertEqual(res["deleted"], n_before + 1, (res, n_before))
 

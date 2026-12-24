@@ -9,6 +9,7 @@ vector index and user backups are never read or touched.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import shutil
 import sqlite3
 import sys
@@ -20,7 +21,7 @@ SCRIPTS_DIR = ROOT / "plugin" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from impl.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
+from impl.attribution import attribute_response, snapshot_before  # noqa: E402
 from impl.rollback import MemoryRollback  # noqa: E402
 
 FIXTURE_MEMORIES = (
@@ -99,27 +100,24 @@ def connect(db: Path) -> sqlite3.Connection:
     return conn
 
 
-def acquire_ctx(conn: sqlite3.Connection, session: str | None, lease_ms: int = 3_600_000) -> bool:
-    """Set the session mark through the same CAS SQL the plugin uses."""
-    if session is None:
-        row = conn.execute("SELECT session_id FROM memory_write_ctx WHERE id = 1").fetchone()
-        if row and row["session_id"]:
-            return release_write_ctx(conn, row["session_id"])
-        return False
-    return acquire_write_ctx(conn, session, lease_ms)
-
-
-def release_ctx(conn: sqlite3.Connection, session: str) -> bool:
-    return release_write_ctx(conn, session)
-
-
 def insert_memory(
-    conn: sqlite3.Connection, content: str, project: str = "test-project", *, commit: bool = True
+    conn: sqlite3.Connection,
+    content: str,
+    project: str = "test-project",
+    *,
+    category: str = "fact",
+    commit: bool = True,
 ) -> int:
     cur = conn.execute(
-        "INSERT INTO memories(source_file, project, category, content, created_at) "
-        "VALUES (?, ?, 'fact', ?, datetime('now'))",
-        ("opencode:session:test", project, content),
+        "INSERT INTO memories(source_file, project, category, content, content_hash, created_at) "
+        "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+        (
+            "opencode:session:test",
+            project,
+            category,
+            content,
+            hashlib.sha256((content or "").encode("utf-8")).hexdigest(),
+        ),
     )
     if commit:
         conn.commit()
@@ -157,6 +155,85 @@ def archive_memory(conn: sqlite3.Connection, memory_id: int, reason: str) -> Non
     )
     conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
     conn.commit()
+
+
+def attributed_remember(
+    conn: sqlite3.Connection,
+    session: str | None,
+    content: str,
+    project: str = "test-project",
+    *,
+    category: str = "fact",
+) -> int:
+    """Simulate a proxy-intercepted ``remember`` tool call."""
+    args = {"content": content, "category": category, "project": project}
+    snap = snapshot_before(conn, "remember", args)
+    if snap is None:
+        raise AssertionError("remember must be tracked")
+    existing = snap.get("dedup_id")
+    if existing is not None:
+        memory_id = int(existing)
+    else:
+        memory_id = insert_memory(conn, content, project, category=category)
+    if session is not None:
+        attribute_response(
+            conn,
+            snap,
+            repr({"status": "stored", "memory_id": memory_id}),
+            session,
+        )
+    return memory_id
+
+
+def attributed_update(
+    conn: sqlite3.Connection, session: str | None, memory_id: int, content: str
+) -> None:
+    """Simulate a proxy-intercepted ``edit_memory`` tool call."""
+    snap = snapshot_before(conn, "edit_memory", {"memory_id": memory_id})
+    if snap is None:
+        raise AssertionError("edit_memory must be tracked")
+    update_content(conn, memory_id, content)
+    if session is not None:
+        attribute_response(
+            conn,
+            snap,
+            repr({"status": "updated", "memory_id": memory_id, "updated_fields": ["content"]}),
+            session,
+        )
+
+
+def attributed_delete(
+    conn: sqlite3.Connection, session: str | None, memory_id: int
+) -> None:
+    """Simulate a proxy-intercepted ``delete_memory`` tool call."""
+    snap = snapshot_before(conn, "delete_memory", {"memory_id": memory_id})
+    if snap is None:
+        raise AssertionError("delete_memory must be tracked")
+    delete_memory(conn, memory_id)
+    if session is not None:
+        attribute_response(
+            conn,
+            snap,
+            repr({"status": "deleted", "memory_id": memory_id}),
+            session,
+        )
+
+
+def attributed_archive(
+    conn: sqlite3.Connection, session: str | None, memory_id: int, reason: str
+) -> None:
+    """Simulate a proxy-intercepted ``archive_memory`` tool call."""
+    snap = snapshot_before(conn, "archive_memory", {"memory_id": memory_id})
+    if snap is None:
+        raise AssertionError("archive_memory must be tracked")
+    archive_memory(conn, memory_id, reason)
+    if session is not None:
+        attribute_response(
+            conn,
+            snap,
+            repr({"status": "archived", "memory_id": memory_id}),
+            session,
+        )
 
 
 def row(conn: sqlite3.Connection, memory_id: int):

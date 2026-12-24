@@ -76,7 +76,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         self.assertTrue(data["status"]["installed"])
-        self.assertEqual(data["status"]["schema_version"], 2)
+        self.assertEqual(data["status"]["schema_version"], 3)
 
     def test_bad_arguments_exit_2(self) -> None:
         res = self.run_cli("--no-such-option")
@@ -84,8 +84,7 @@ class CliTest(unittest.TestCase):
 
     def test_wrong_session_exit_1_and_nothing_changed(self) -> None:
         conn = S.connect(self.db)
-        S.acquire_ctx(conn, "ses_A")
-        S.insert_memory(conn, "probe")
+        S.attributed_remember(conn, "ses_A", "probe")
         conn.close()
         res = self.run_cli("--to-msg", "msg_1", "--session", "ses_B")
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
@@ -101,8 +100,7 @@ class CliTest(unittest.TestCase):
 
     def test_dry_run_changes_nothing_and_creates_no_backup(self) -> None:
         conn = S.connect(self.db)
-        S.acquire_ctx(conn, "ses_A")
-        mid = S.insert_memory(conn, "probe dry")
+        mid = S.attributed_remember(conn, "ses_A", "probe dry")
         conn.close()
         res = self.run_cli("--to-msg", "msg_1", "--session", "ses_A", "--dry-run")
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -159,9 +157,8 @@ class CliTest(unittest.TestCase):
 
     def test_vector_failure_leaves_pending_and_repair_finishes(self) -> None:
         conn = S.connect(self.db)
-        S.acquire_ctx(conn, "ses_A")
         boundary = int(time.time() * 1000) - 1000
-        mid = S.insert_memory(conn, "probe pending")
+        mid = S.attributed_remember(conn, "ses_A", "probe pending")
         conn.close()
 
         tool = MemoryRollback(

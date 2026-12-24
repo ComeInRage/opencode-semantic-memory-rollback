@@ -13,6 +13,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import support as S  # noqa: E402
+from impl import sessions  # noqa: E402
+from impl.attribution import attribute_response, snapshot_before  # noqa: E402
 from impl.deltas import apply_delta_schema  # noqa: E402
 from impl.rollback import MemoryRollback  # noqa: E402
 
@@ -32,15 +34,11 @@ class ParallelSessionsTest(unittest.TestCase):
 
     def test_rollback_of_A_does_not_touch_B(self) -> None:
         boundary = int(time.time() * 1000) - 1000
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
-        a1 = S.insert_memory(self.conn, "A one")
-        self.assertTrue(S.release_ctx(self.conn, "ses_A"))
+        a1 = S.attributed_remember(self.conn, "ses_A", "A one")
 
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_B"))
-        b1 = S.insert_memory(self.conn, "B one")
-        S.update_content(self.conn, b1, "B one changed")
-        b2 = S.insert_memory(self.conn, "B two")
-        self.assertTrue(S.release_ctx(self.conn, "ses_B"))
+        b1 = S.attributed_remember(self.conn, "ses_B", "B one")
+        S.attributed_update(self.conn, "ses_B", b1, "B one changed")
+        b2 = S.attributed_remember(self.conn, "ses_B", "B two")
 
         res = self.tool.rollback_since(boundary, session_id="ses_A")
         self.assertEqual(res["deltas"], 1)
@@ -61,12 +59,14 @@ class ParallelSessionsTest(unittest.TestCase):
     def test_background_delta_is_left_untouched_by_rollback(self) -> None:
         boundary = int(time.time() * 1000) - 1000
         bg = S.insert_memory(self.conn, "background change")
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
-        a1 = S.insert_memory(self.conn, "A probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_A"))
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_B"))
-        b1 = S.insert_memory(self.conn, "B probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_B"))
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM memory_deltas WHERE memory_id = ?", (bg,)
+            ).fetchone()[0],
+            0,
+        )
+        a1 = S.attributed_remember(self.conn, "ses_A", "A probe")
+        b1 = S.attributed_remember(self.conn, "ses_B", "B probe")
 
         res_a = self.tool.rollback_since(boundary, session_id="ses_A")
         self.assertEqual(res_a["deltas"], 1)  # only A's own probe
@@ -81,11 +81,6 @@ class ParallelSessionsTest(unittest.TestCase):
         self.assertEqual(
             self.tool.status()["reverted_branches"], {"ses_A": 1, "ses_B": 1}
         )
-        bg_delta = self.conn.execute(
-            "SELECT reverted, reverted_by FROM memory_deltas WHERE memory_id = ? AND op='INSERT'",
-            (bg,),
-        ).fetchone()
-        self.assertEqual((bg_delta["reverted"], bg_delta["reverted_by"]), (0, None))
 
         res = self.tool.redo(session_id="ses_A")
         self.assertEqual(res["deltas"], 1)
@@ -117,21 +112,16 @@ class ParallelSessionsTest(unittest.TestCase):
         tool = MemoryRollback(self.db, self.vectors, opencode_db=opencode)
         boundary = now - 1000
 
-        self.assertEqual(tool.session_root("ses_grandchild"), "ses_root")
-        self.assertEqual(tool.session_root("ses_other"), "ses_other")
+        self.assertEqual(sessions.session_root(opencode, "ses_grandchild"), "ses_root")
+        self.assertEqual(sessions.session_root(opencode, "ses_other"), "ses_other")
 
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_child"))
-        child_id = S.insert_memory(self.conn, "child probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_child"))
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_grandchild"))
-        grandchild_id = S.insert_memory(self.conn, "grandchild probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_grandchild"))
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_root"))
-        root_id = S.insert_memory(self.conn, "root probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_root"))
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_other"))
-        other_id = S.insert_memory(self.conn, "other session probe")
-        self.assertTrue(S.release_ctx(self.conn, "ses_other"))
+        root = sessions.session_root(opencode, "ses_child")
+        child_id = S.attributed_remember(self.conn, root, "child probe")
+        root = sessions.session_root(opencode, "ses_grandchild")
+        grandchild_id = S.attributed_remember(self.conn, root, "grandchild probe")
+        root = sessions.session_root(opencode, "ses_root")
+        root_id = S.attributed_remember(self.conn, root, "root probe")
+        other_id = S.attributed_remember(self.conn, "ses_other", "other session probe")
 
         res = tool.rollback_since(boundary, session_id="ses_root")
         self.assertEqual(res["deltas"], 3)
@@ -153,12 +143,11 @@ class ParallelSessionsTest(unittest.TestCase):
         self.assertIsNotNone(S.row(self.conn, other_id))
 
     def test_boundary_moves_converge(self) -> None:
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
-        m1 = S.insert_memory(self.conn, "message one")
+        m1 = S.attributed_remember(self.conn, "ses_A", "message one")
         time.sleep(1.1)
-        m2 = S.insert_memory(self.conn, "message two")
+        m2 = S.attributed_remember(self.conn, "ses_A", "message two")
         time.sleep(1.1)
-        m3 = S.insert_memory(self.conn, "message three")
+        m3 = S.attributed_remember(self.conn, "ses_A", "message three")
         created = {
             r["memory_id"]: r["created_ms"]
             for r in self.conn.execute(
@@ -201,14 +190,12 @@ class ParallelSessionsTest(unittest.TestCase):
 
     def test_redo_conflict_keeps_delta_reverted(self) -> None:
         boundary = int(time.time() * 1000) - 1000
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
-        a1 = S.insert_memory(self.conn, "A original")
+        a1 = S.attributed_remember(self.conn, "ses_A", "A original")
         res = self.tool.rollback_since(boundary, session_id="ses_A")
         self.assertEqual(res["deltas"], 1)
         self.assertIsNone(S.row(self.conn, a1))
 
         # Another writer occupies the same id with different content.
-        self.assertTrue(S.release_ctx(self.conn, "ses_A"))
         self.conn.execute(
             "INSERT INTO memories(id, source_file, project, category, content, created_at) "
             "VALUES (?, ?, ?, 'fact', ?, datetime('now'))",
@@ -230,15 +217,35 @@ class ParallelSessionsTest(unittest.TestCase):
         self.assertEqual(S.row(self.conn, a1)["content"], "A original")
         self.assertEqual(self.tool.status()["reverted"], 0)
 
-    def test_background_write_during_tool_call_gets_session(self) -> None:
-        # While a tool call holds the mark, a background insert is stamped with
-        # that session (documented residual risk, accepted by the plan).
-        self.assertTrue(S.acquire_ctx(self.conn, "ses_A"))
-        S.insert_memory(self.conn, "background insert during call")
-        d = self.conn.execute(
-            "SELECT session_id FROM memory_deltas ORDER BY seq DESC LIMIT 1"
-        ).fetchone()
-        self.assertEqual(d["session_id"], "ses_A")
+    def test_background_insert_during_tracked_call_is_not_attributed(self) -> None:
+        # A background write while the proxy is waiting for a tracked call is
+        # not part of the snapshot and produces no delta.
+        boundary = int(time.time() * 1000) - 1000
+        snapshot = snapshot_before(
+            self.conn,
+            "remember",
+            {"content": "session insert during call", "category": "fact"},
+        )
+        self.assertIsNotNone(snapshot)
+        background_id = S.insert_memory(self.conn, "background insert during call")
+        mid = S.insert_memory(self.conn, "session insert during call")
+        inserted = attribute_response(
+            self.conn,
+            snapshot,
+            repr({"status": "stored", "memory_id": mid}),
+            "ses_A",
+        )
+        self.assertEqual([(d["op"], d["memory_id"]) for d in inserted], [("INSERT", mid)])
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM memory_deltas WHERE memory_id = ?", (background_id,)
+            ).fetchone()[0],
+            0,
+        )
+        res = self.tool.rollback_since(boundary, session_id="ses_A")
+        self.assertEqual(res["deltas"], 1)
+        self.assertIsNone(S.row(self.conn, mid))
+        self.assertIsNotNone(S.row(self.conn, background_id))
 
 
 if __name__ == "__main__":
