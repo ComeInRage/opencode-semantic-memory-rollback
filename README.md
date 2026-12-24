@@ -65,38 +65,14 @@
 установлен продукт (глобально или в активированном venv). Подробности — в
 [`INSTALL.md`](INSTALL.md).
 
-### Windows
-
 ```powershell
 cd <path-to-repo>\plugin
 npm install
 npm run build
 python scripts\install_deltas.py
 ```
-
-В `%USERPROFILE%\.config\opencode\opencode.jsonc` добавьте плагин вторым
+В `opencode.jsonc` добавьте плагин вторым
 элементом массива `plugin`:
-
-```jsonc
-"plugin": [
-  "<path-to-opencode-semantic-memory-plugin>",
-  "<path-to-repo>/plugin"
-]
-```
-
-Перезапустите OpenCode.
-
-### Linux
-
-```bash
-cd ~/path-to-repo/plugin
-npm install
-npm run build
-python scripts/install_deltas.py
-```
-
-В `~/.config/opencode/opencode.jsonc` (или `opencode.json`) добавьте плагин
-вторым элементом массива `plugin`:
 
 ```jsonc
 "plugin": [
@@ -139,6 +115,25 @@ python <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --
 Коды возврата `ghmem_rollback.py`: `0` — успех; `1` — ошибка, ничего не
 изменено; `2` — неверные аргументы; `3` — SQLite зафиксирован, векторная фаза не
 завершена (сделает `pending_json` или `--repair`).
+
+### Переменные окружения
+
+Переменные читают и плагин, и скрипты. Аргументы `--db`, `--vectors` и
+`--opencode-db` (у скриптов, где они есть) имеют приоритет над переменными.
+`~` на Windows означает `%USERPROFILE%`, на Linux/macOS — `$HOME`.
+
+| Переменная | Назначение | Значение по умолчанию |
+|---|---|---|
+| `GSM_ROLLBACK_DB` | путь к `memory.db` | `~/.local/share/opencode-memory/memory.db` |
+| `GSM_ROLLBACK_VECTORS` | путь к каталогу LanceDB | `<каталог данных>/vectors` |
+| `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных (БД и векторы) | `~/.local/share/opencode-memory` |
+| `GSM_ROLLBACK_OPENCODE_DB` | база OpenCode (только чтение) | `~/.local/share/opencode/opencode.db` |
+| `GSM_ROLLBACK_STATE_DIR` | логи и lock-файл | `~/.local/state/opencode-memory` |
+| `OPENCODE_MEMORY_ROLLBACK_WRITE_TOOLS` | переопределить список пишущих инструментов (имена через запятую) | встроенный список |
+| `OPENCODE_MEMORY_ROLLBACK_LOG_TOOLS` | `1` — писать в лог каждый вызов инструмента памяти | выключено |
+
+Если задать только `GSM_ROLLBACK_DB`, векторы останутся в каталоге данных по
+умолчанию; для указания местоположения всего каталога задавайте и `GSM_ROLLBACK_DATA_DIR`.
 
 ## Возможности и ограничения
 
@@ -214,12 +209,12 @@ python <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --
 |---|---|
 | `index.js`, `dist/` | собранный JS-плагин OpenCode: подписка на события отката, хуки инструментов, запуск скриптов |
 | `scripts/` | исполняемые точки входа: `ghmem_rollback.py`, `ghmem_write_ctx.py`, `install_deltas.py`, `ghmem_backup.py` |
-| `python/ghmem_rollback/` | общая библиотека (`rollback`, `deltas`, `lockfile`, `paths`, `backup`), которую импортируют все скрипты |
+| `scripts/impl/` | общие модули (`rollback`, `deltas`, `lockfile`, `paths`, `backup`), которые импортируют все скрипты |
 
 Скрипты в `scripts/` намеренно тонкие: они разбирают аргументы командной строки,
-берут блокировку и вызывают общую библиотеку. Логика отката, журнала дельт,
-блокировок и путей живёт в одном месте, поэтому четыре скрипта и тесты не
-дублируют её и не расходятся между собой.
+берут блокировку и вызывают общие модули из `scripts/impl/`. Логика отката,
+журнала дельт, блокировок и путей живёт в одном месте, поэтому четыре скрипта и
+тесты не дублируют её и не расходятся между собой.
 
 ```mermaid
 flowchart LR
@@ -229,7 +224,7 @@ flowchart LR
     Main --> Daemon["Демон памяти<br/>MCP/HTTP :9824"]
     Daemon --> DB[("memory.db<br/>SQLite: memories, FTS, архив,<br/>журнал дельт надстройки")]
     Daemon --> Vec[("vectors/<br/>LanceDB")]
-    Addon -->|"метка сессии и запуск скриптов"| Scripts["Скрипты надстройки<br/>scripts/ + python/ghmem_rollback/"]
+    Addon -->|"метка сессии и запуск скриптов"| Scripts["Скрипты надстройки<br/>scripts/ + scripts/impl/"]
     Scripts --> DB
     Scripts --> Vec
     Scripts -->|"только чтение: время сообщения<br/>и дерево сессий"| ODB[("opencode.db")]

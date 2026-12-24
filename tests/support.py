@@ -16,12 +16,12 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON_DIR = ROOT / "plugin" / "python"
-if str(PYTHON_DIR) not in sys.path:
-    sys.path.insert(0, str(PYTHON_DIR))
+SCRIPTS_DIR = ROOT / "plugin" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
-from ghmem_rollback.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
-from ghmem_rollback.rollback import MemoryRollback  # noqa: E402
+from impl.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
+from impl.rollback import MemoryRollback  # noqa: E402
 
 FIXTURE_MEMORIES = (
     ("opencode:session:test", "test-project", "fact", "fixture memory one"),

@@ -12,8 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import support as S  # noqa: E402
-from ghmem_rollback.deltas import apply_delta_schema  # noqa: E402
-from ghmem_rollback.rollback import MemoryRollback  # noqa: E402
+from impl.deltas import apply_delta_schema  # noqa: E402
+from impl.rollback import MemoryRollback  # noqa: E402
 
 
 class AttributionTest(unittest.TestCase):

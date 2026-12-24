@@ -99,7 +99,8 @@ Install opencode-semantic-memory first, for example:
 
 Проверка сборки: в `plugin/dist` появились `index.js`, `tools.js`,
 `ctx-guard.js`, `runner.js`, `write-ctx.js` и другие модули. В npm-пакет
-(`files` в `plugin/package.json`) входят `dist`, `index.js`, `scripts`, `python`.
+(`files` в `plugin/package.json`) входят `dist`, `index.js` и `scripts`
+(включая общие модули в `scripts/impl`).
 
 ## 4. Подключение в OpenCode
 

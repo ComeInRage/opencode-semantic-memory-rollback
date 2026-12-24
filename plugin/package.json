@@ -14,8 +14,7 @@
   "files": [
     "dist",
     "index.js",
-    "scripts",
-    "python"
+    "scripts"
   ],
   "scripts": {
     "postinstall": "node scripts/postinstall-check.mjs",

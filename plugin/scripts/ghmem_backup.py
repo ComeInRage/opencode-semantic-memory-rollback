@@ -49,10 +49,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
-if str(PYTHON_DIR) in sys.path:
-    sys.path.remove(str(PYTHON_DIR))
-sys.path.insert(0, str(PYTHON_DIR))
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) in sys.path:
+    sys.path.remove(str(SCRIPTS_DIR))
+sys.path.insert(0, str(SCRIPTS_DIR))
 
 import argparse
 import json
@@ -66,7 +66,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ghmem_rollback import paths
+from impl import paths
 
 DEFAULT_DATA_DIR = paths.data_dir()
 STATE_DIR = paths.state_dir()

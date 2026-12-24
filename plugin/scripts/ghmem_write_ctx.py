@@ -18,18 +18,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
-if str(PYTHON_DIR) in sys.path:
-    sys.path.remove(str(PYTHON_DIR))
-sys.path.insert(0, str(PYTHON_DIR))
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) in sys.path:
+    sys.path.remove(str(SCRIPTS_DIR))
+sys.path.insert(0, str(SCRIPTS_DIR))
 
 import argparse
 import sqlite3
 import sys
 from pathlib import Path
 
-from ghmem_rollback import paths  # noqa: E402
-from ghmem_rollback.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
+from impl import paths  # noqa: E402
+from impl.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

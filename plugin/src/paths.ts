@@ -1,11 +1,11 @@
 /**
  * Path resolution and Python interpreter discovery for the add-on plugin.
  *
- * The plugin ships its Python scripts and library inside its own package
- * (<plugin>/scripts, <plugin>/python), so installing the plugin via npm
- * delivers the whole add-on. The only Python-side prerequisite is the product
- * opencode-semantic-memory itself, which must already be installed in the
- * Python interpreter available on PATH.
+ * The plugin ships its Python scripts and shared implementation modules inside
+ * its own package (<plugin>/scripts, <plugin>/scripts/impl), so installing the
+ * plugin via npm delivers the whole add-on. The only Python-side prerequisite is
+ * the product opencode-semantic-memory itself, which must already be installed
+ * in the Python interpreter available on PATH.
  *
  * The plugin never assumes a fixed virtualenv path: it probes the first
  * `python3` (POSIX) / `python` on PATH that can import opencode_memory.
@@ -27,8 +27,8 @@ export function scriptPath(name: string): string {
   return join(pluginRoot(), 'scripts', name);
 }
 
-export function bundledPythonDir(): string {
-  return join(pluginRoot(), 'python');
+export function bundledScriptsDir(): string {
+  return join(pluginRoot(), 'scripts');
 }
 
 export function homeDir(): string {
@@ -57,10 +57,10 @@ export function pluginLogFile(): string {
   return join(stateDir(), 'rollback-plugin.log');
 }
 
-/** Environment for Python child processes, with the bundled package on PYTHONPATH. */
+/** Environment for Python child processes, with the bundled scripts dir on PYTHONPATH. */
 export function pythonEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...(extra ?? {}) };
-  const bundled = bundledPythonDir();
+  const bundled = bundledScriptsDir();
   if (existsSync(bundled)) {
     const prev = env.PYTHONPATH;
     env.PYTHONPATH = prev ? `${bundled}${process.platform === 'win32' ? ';' : ':'}${prev}` : bundled;

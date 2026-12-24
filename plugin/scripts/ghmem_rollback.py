@@ -29,10 +29,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
-if str(PYTHON_DIR) in sys.path:
-    sys.path.remove(str(PYTHON_DIR))
-sys.path.insert(0, str(PYTHON_DIR))
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) in sys.path:
+    sys.path.remove(str(SCRIPTS_DIR))
+sys.path.insert(0, str(SCRIPTS_DIR))
 
 import argparse
 import json
@@ -40,8 +40,8 @@ import logging
 import sys
 from pathlib import Path
 
-from ghmem_rollback import paths  # noqa: E402
-from ghmem_rollback.lockfile import FileLock, LockError  # noqa: E402
+from impl import paths  # noqa: E402
+from impl.lockfile import FileLock, LockError  # noqa: E402
 
 
 def _setup_logging() -> None:
@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     _setup_logging()
     log = logging.getLogger("ghmem_rollback")
 
-    from ghmem_rollback.rollback import MemoryRollback, RollbackError
+    from impl.rollback import MemoryRollback, RollbackError
 
     tool = MemoryRollback(
         Path(args.db).expanduser() if args.db else paths.db_path(),
