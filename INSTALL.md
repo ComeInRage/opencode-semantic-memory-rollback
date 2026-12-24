@@ -159,16 +159,10 @@ python <plugin-dir>/scripts/install_deltas.py --check
 ```
 
 До установки `--check` возвращает код 1 (`installed: false`), после установки —
-код 0 (`up_to_date: true`). Установщик создаёт в `memory.db`:
-
-- таблицы `memory_deltas`, `memory_write_ctx`, `memory_rollback_state`,
-  `memory_rollback_meta`;
-- триггеры `memories_delta_ai`, `memories_delta_au`, `memories_delta_ad`;
-- версию схемы надстройки `2` в `memory_rollback_meta`.
-
-Таблицы `schema_migrations` и `schema_version` пакета
-`opencode-semantic-memory` не изменяются.
-Повторный запуск ничего не меняет; существующие дельты сохраняются.
+код 0 (`up_to_date: true`). Установщик создаёт в `memory.db` служебные таблицы и
+триггеры надстройки и запоминает версию её схемы. Служебные таблицы и версия
+схемы `opencode-semantic-memory` не изменяются. Повторный запуск ничего не
+меняет; существующий журнал изменений сохраняется.
 
 ## 6. Перезапуск и проверка
 
@@ -182,8 +176,7 @@ python <plugin-dir>/scripts/ghmem_rollback.py --verify
 
 Ожидается:
 
-- в `--status`: `"installed": true`, `"schema_version": 2`, триггеры
-  `memories_delta_ad/ai/au`;
+- в `--status`: `"installed": true` и актуальная версия схемы надстройки;
 - в `--verify`: `"fts_ok": true` и пустой `orphan_vectors`.
 
 3. В логе плагина
@@ -194,7 +187,6 @@ python <plugin-dir>/scripts/ghmem_rollback.py --verify
 ```text
 plugin starting
 python: <...> (opencode-semantic-memory <версия>)
-write-ctx backend: node:sqlite db=...      (или python)
 [schema] add-on schema is up to date
 ```
 
@@ -207,25 +199,17 @@ OpenCode; если глобально — убедитесь, что глоба�
 
 - в тестовой сессии попросите агента сохранить запись в память
   (`memory_remember`);
-- `--status` покажет рост `deltas`, а у новой дельты `session_id` будет равен
-  id сессии;
+- в статусе появится изменение, привязанное к этой сессии;
 - сделайте revert (undo) на сообщение до этой записи — запись должна исчезнуть
   из памяти, `--verify` остаётся согласованным;
 - отмените revert — запись должна вернуться;
-- отправьте новый запрос после revert — ветка наката удаляется
-  (`reverted: 0`).
+- отправьте новый запрос после revert — возможность наката исчезнет.
 
-Запись, сделанная субагентом, получает `session_id` корневой сессии и
-откатывается вместе с ней. Записи без сессии (`session_id IS NULL`: фоновые
-задачи, ручной CLI `opencode-semantic-memory`, сбой привязки) при откате
-остаются в памяти.
+Запись, сделанная субагентом, относится к корневой сессии и откатывается вместе
+с ней. Записи без привязки к сессии (фоновые задачи, ручной CLI
+`opencode-semantic-memory`, сбой привязки) при откате остаются в памяти.
 
-Посмотреть последние дельты (пример для Windows PowerShell; на Linux/macOS
-используйте `$HOME` и `python3`):
-
-```powershell
-python -X utf8 -c "import sqlite3,os; c=sqlite3.connect('file:'+os.path.expanduser('~/.local/share/opencode-memory/memory.db')+'?mode=ro', uri=True); print(*c.execute('select seq, op, memory_id, session_id, reverted, reverted_by from memory_deltas order by seq desc limit 5').fetchall(), sep='\n')"
-```
+Подробности операций пишутся в журнал `~/.local/state/opencode-memory/rollback.log`.
 
 ## 7. Обновление
 
@@ -291,10 +275,9 @@ python <plugin-dir>/scripts/ghmem_backup.py --cold
 python <plugin-dir>/scripts/install_deltas.py --uninstall
 ```
 
-Команда сначала делает автобэкап `memory.db`, затем удаляет триггеры
-`memories_delta_*` и таблицы `memory_deltas`, `memory_write_ctx`,
-`memory_rollback_state`, `memory_rollback_meta`. **Журнал дельт при этом
-теряется**; таблицы и версия схемы `opencode-semantic-memory` не затрагиваются.
+Команда сначала делает автобэкап `memory.db`, затем удаляет служебные таблицы и
+триггеры надстройки. **Журнал изменений при этом теряется**; таблицы и версия
+схемы `opencode-semantic-memory` не затрагиваются.
 
 4. Каталог репозитория или пакета плагина можно удалить.
 
