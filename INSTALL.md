@@ -292,13 +292,17 @@ cd ..
 
 ## 11. Тесты
 
-Тесты скриптов работают на временной копии базы из бэкапа
-`~/.local/share/opencode-memory/backups/ghmem_backup_*`; живые данные не
-затрагиваются. Если бэкапов нет, сделайте его командой `ghmem_backup.py`.
+Тестам нужен Python-интерпретатор с установленным `opencode-semantic-memory`;
+установленный плагин надстройки в OpenCode не требуется. Живая база, её
+векторы и пользовательские бэкапы не используются.
+
+Для каждого теста `tests/support.py` создаёт отдельную временную базу по схеме
+продукта (`SQLiteStorage`) с тестовыми записями и векторами (`EmbeddingEngine`
+и `VectorStorage`) и удаляет её после прогона.
 
 ```bash
 cd <path-to-repo>
 <python> -m unittest discover -s tests -v
 cd plugin
-node --test test/*.test.mjs
+npm test
 ```

@@ -1,11 +1,14 @@
 """Shared helpers for the Python test-suite.
 
-All tests work on a temporary copy of a real backup taken by ghmem_backup.py.
-The live memory.db and the live vector index are never touched.
+Every test gets its own temporary database built from scratch with the schema of
+the installed opencode-semantic-memory package (SQLiteStorage). The fixture is
+seeded with a few memories and their vectors; the live memory.db, the live
+vector index and user backups are never read or touched.
 """
 
 from __future__ import annotations
 
+import atexit
 import shutil
 import sqlite3
 import sys
@@ -20,57 +23,72 @@ if str(PYTHON_DIR) not in sys.path:
 from ghmem_rollback.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
 from ghmem_rollback.rollback import MemoryRollback  # noqa: E402
 
-DATA_DIR = Path("~/.local/share/opencode-memory").expanduser()
+FIXTURE_MEMORIES = (
+    ("opencode:session:test", "test-project", "fact", "fixture memory one"),
+    ("opencode:session:test", "test-project", "fact", "fixture memory two"),
+    ("opencode:session:test", "test-project", "decision", "fixture memory three"),
+)
+
+_FIXTURE_DIR: Path | None = None
 
 
-def find_backup() -> Path:
-    backups = sorted(p for p in (DATA_DIR / "backups").glob("ghmem_backup_*") if p.is_dir())
-    if not backups:
-        raise RuntimeError("no ghmem_backup_* found in ~/.local/share/opencode-memory/backups")
-    return backups[-1]
+def _build_fixture(root: Path) -> None:
+    """Create a fresh product DB + vectors for the tests in ``root``."""
+    from opencode_memory.ingestion.embeddings import EmbeddingEngine
+    from opencode_memory.storage.sqlite import SQLiteStorage
+    from opencode_memory.storage.vectors import VectorStorage
 
+    db = root / "memory.db"
+    vectors = root / "vectors"
 
-def make_workspace(source: Path | None = None) -> tuple[Path, Path, Path]:
-    """Create a temp workspace with memory.db + vectors; returns (tmp, db, vectors)."""
-    backup = source or find_backup()
-    tmp = Path(tempfile.mkdtemp(prefix="gsm_rollback_test_"))
-    db = tmp / "memory.db"
-    shutil.copy2(backup / "memory.db", db)
-    vectors = tmp / "vectors"
-    if (backup / "vectors").is_dir():
-        shutil.copytree(backup / "vectors", vectors)
-    else:
-        vectors.mkdir()
-    # A backup may already contain add-on objects (taken after installation)
-    # or the interim product migration 084. Tests always start from a pristine
-    # product database without them.
-    conn = sqlite3.connect(db)
+    storage = SQLiteStorage(db)
     try:
-        for trg in ("memories_delta_ai", "memories_delta_au", "memories_delta_ad"):
-            conn.execute(f"DROP TRIGGER IF EXISTS {trg}")
-        for table in ("memory_deltas", "memory_write_ctx", "memory_rollback_state", "memory_rollback_meta"):
-            conn.execute(f"DROP TABLE IF EXISTS {table}")
-        conn.execute("DELETE FROM schema_migrations WHERE name = '084_memory_deltas'")
-        conn.execute("DELETE FROM schema_version WHERE version = 84")
+        storage.close_all()
+    except Exception:  # noqa: BLE001 - best effort; connection is closed below
+        pass
+
+    conn = sqlite3.connect(db)
+    rows: list[tuple[int, str]] = []
+    try:
+        for source_file, project, category, content in FIXTURE_MEMORIES:
+            cur = conn.execute(
+                "INSERT INTO memories(source_file, project, category, content, created_at) "
+                "VALUES (?, ?, ?, ?, datetime('now'))",
+                (source_file, project, category, content),
+            )
+            rows.append((int(cur.lastrowid), f"[{project}] {content}"))
         conn.commit()
-        live_ids = {int(r[0]) for r in conn.execute("SELECT id FROM memories")}
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         conn.close()
-    # Drop stale vectors of a hot-copied backup so tests start with a clean
-    # SQLite <-> LanceDB invariant.
-    try:
-        from opencode_memory.storage.vectors import VectorStorage
 
-        store = VectorStorage(vectors)
-        stale = [
-            rid
-            for rid in store.iter_ids(prefix="mem_")
-            if rid[4:].isdigit() and int(rid[4:]) not in live_ids
-        ]
-        if stale:
-            store.delete_ids(stale)
-    except Exception:  # noqa: BLE001 - tests that do not touch vectors still work
-        pass
+    vectors_out = EmbeddingEngine().embed_batch([text for _, text in rows])
+    store = VectorStorage(vectors)
+    for (memory_id, text), vector in zip(rows, vectors_out):
+        store.add(f"mem_{memory_id}", memory_id, text, vector)
+
+
+def _fixture_template() -> Path:
+    global _FIXTURE_DIR
+    if _FIXTURE_DIR is None:
+        root = Path(tempfile.mkdtemp(prefix="gsm_rollback_fixture_"))
+        _build_fixture(root)
+        atexit.register(shutil.rmtree, root, ignore_errors=True)
+        _FIXTURE_DIR = root
+    return _FIXTURE_DIR
+
+
+def make_workspace() -> tuple[Path, Path, Path]:
+    """Create a temp workspace with a fresh memory.db + vectors.
+
+    Returns (tmp, db, vectors). Nothing outside the temp directory is used.
+    """
+    template = _fixture_template()
+    tmp = Path(tempfile.mkdtemp(prefix="gsm_rollback_test_"))
+    db = tmp / "memory.db"
+    shutil.copy2(template / "memory.db", db)
+    vectors = tmp / "vectors"
+    shutil.copytree(template / "vectors", vectors)
     return tmp, db, vectors
 
 

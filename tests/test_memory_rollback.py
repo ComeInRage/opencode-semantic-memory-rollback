@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Integration test for rollback/redo of persistent memory (ported 39 checks).
 
-Runs against a COPY of a real database taken from a ghmem_backup snapshot in
-a temp directory. The live memory.db and the live vector index are never
+Runs against a temporary database created from scratch in a temp directory
+(see tests/support.py). The live memory.db and the live vector index are never
 touched.
 
 Run with a Python 3.11+ interpreter where opencode-semantic-memory is installed.
