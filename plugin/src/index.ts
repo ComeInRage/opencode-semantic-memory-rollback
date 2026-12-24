@@ -42,7 +42,7 @@ function checkSchemaAsync(python: string, installScript: string, log: (m: string
     child.on('exit', (code) => {
       if (code !== 0) {
         log(`[schema] add-on schema is missing or outdated (exit ${code}); run the bundled ` +
-          `scripts/install_deltas.py with the configured Python. ${out.trim().slice(0, 400)}`);
+          `scripts/install_deltas.py with python from PATH. ${out.trim().slice(0, 400)}`);
       } else {
         log('[schema] add-on schema is up to date');
       }
@@ -58,16 +58,14 @@ export default Plugin.define({
     const log = createLogger(pluginLogFile());
     log('plugin starting');
 
-    const options = (ctx.options ?? {}) as Record<string, unknown>;
-    const explicitPython = typeof options.python === 'string' ? options.python : undefined;
-    const resolved = resolvePython(explicitPython);
+    const resolved = resolvePython();
     const python = resolved?.command ?? null;
     if (resolved) {
       log(`python: ${resolved.executable} (opencode-semantic-memory ${resolved.version})`);
     } else {
       log(
-        '[warn] no Python interpreter with opencode-semantic-memory found; ' +
-          'set OPENCODE_MEMORY_ROLLBACK_PYTHON or the plugin option "python"',
+        '[warn] no Python interpreter with opencode-semantic-memory found in PATH; ' +
+          'activate the virtualenv with the product or install it globally',
       );
     }
 

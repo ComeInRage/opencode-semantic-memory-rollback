@@ -5,13 +5,10 @@
  * (<plugin>/scripts, <plugin>/python), so installing the plugin via npm
  * delivers the whole add-on. The only Python-side prerequisite is the product
  * opencode-semantic-memory itself, which must already be installed in the
- * chosen interpreter.
+ * Python interpreter available on PATH.
  *
- * The plugin never assumes a fixed virtualenv path: it uses the interpreter
- * from
- *   1. plugin option `python` (OpenCode plugin tuple options),
- *   2. env OPENCODE_MEMORY_ROLLBACK_PYTHON,
- *   3. the first `python3` / `python` on PATH that can import opencode_memory.
+ * The plugin never assumes a fixed virtualenv path: it probes the first
+ * `python3` (POSIX) / `python` on PATH that can import opencode_memory.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -105,19 +102,16 @@ function probePython(command: string): ResolvedPython | null {
 }
 
 /**
- * Find a Python interpreter that has opencode-semantic-memory importable.
- * Returns null when none is found.
+ * Find a Python interpreter on PATH that has opencode-semantic-memory
+ * importable. Returns null when none is found.
  */
-export function resolvePython(explicit?: string): ResolvedPython | null {
+export function resolvePython(): ResolvedPython | null {
   const candidates: string[] = [];
-  const add = (c?: string) => {
-    if (c && !candidates.includes(c)) candidates.push(c);
+  const add = (c: string) => {
+    if (!candidates.includes(c)) candidates.push(c);
   };
-  add(explicit);
-  add(process.env.OPENCODE_MEMORY_ROLLBACK_PYTHON);
   if (process.platform !== 'win32') add('python3');
   add('python');
-  if (process.platform !== 'win32') add('python');
   for (const command of candidates) {
     const found = probePython(command);
     if (found) return found;

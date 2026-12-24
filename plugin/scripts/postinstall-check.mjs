@@ -4,7 +4,7 @@
  *
  * opencode-semantic-memory is a PyPI package, not an npm package, and the
  * add-on depends on it (never the other way around). This script checks that
- * the selected Python interpreter can import opencode_semantic_memory and
+ * the Python interpreter available on PATH can import opencode_memory and
  * fails npm install with actionable instructions when it cannot. Nothing is
  * installed automatically.
  */
@@ -15,10 +15,8 @@ function candidates() {
   const add = (c) => {
     if (c && !list.includes(c)) list.push(c);
   };
-  add(process.env.OPENCODE_MEMORY_ROLLBACK_PYTHON);
   if (process.platform !== 'win32') add('python3');
   add('python');
-  if (process.platform !== 'win32') add('python');
   return list;
 }
 
@@ -48,18 +46,15 @@ opencode-semantic-memory-rollback: dependency check failed.
 
 This plugin is an add-on to opencode-semantic-memory and requires it to be
 installed and configured already. No Python interpreter with
-opencode-semantic-memory was found (checked: OPENCODE_MEMORY_ROLLBACK_PYTHON,
-python3, python).
+opencode-semantic-memory was found on PATH (checked: python3, python).
 
 Install opencode-semantic-memory first, for example:
   python -m pip install opencode-semantic-memory
 or use the product's install script.
 
-If opencode-semantic-memory is installed in a non-default Python environment
-(for example a virtualenv), point the plugin to that interpreter:
-  set OPENCODE_MEMORY_ROLLBACK_PYTHON=/path/to/python        (Linux/macOS)
-  set OPENCODE_MEMORY_ROLLBACK_PYTHON=C:\\path\\to\\python.exe  (Windows)
-or pass the "python" plugin option in opencode.jsonc.
+If opencode-semantic-memory is installed in a virtual environment, activate
+that virtualenv (or put its python first on PATH) before running npm install
+and before launching OpenCode.
 
 To skip this check while developing without the product installed, run
 npm install with --ignore-scripts.

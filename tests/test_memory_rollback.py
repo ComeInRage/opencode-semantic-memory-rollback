@@ -5,8 +5,8 @@ Runs against a temporary database created from scratch in a temp directory
 (see tests/support.py). The live memory.db and the live vector index are never
 touched.
 
-Run with a Python 3.11+ interpreter where opencode-semantic-memory is installed.
-  <venv>\\Scripts\\python.exe -m unittest tests.test_memory_rollback -v
+Run with a Python 3.11+ interpreter from PATH where opencode-semantic-memory is installed.
+  python -m unittest tests.test_memory_rollback -v
 """
 
 from __future__ import annotations

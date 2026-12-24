@@ -53,7 +53,8 @@
 ## Быстрый старт
 
 Предполагается, что OpenCode и `opencode-semantic-memory` уже установлены и
-настроены, а интерпретатор с продуктом доступен в системе. Подробности — в
+настроены, а `python` (или `python3`) из `PATH` — это интерпретатор, в котором
+установлен продукт (глобально или в активированном venv). Подробности — в
 [`INSTALL.md`](INSTALL.md).
 
 ### Windows
@@ -62,7 +63,7 @@
 cd <path-to-repo>\plugin
 npm install
 npm run build
-<python> scripts\install_deltas.py
+python scripts\install_deltas.py
 ```
 
 В `%USERPROFILE%\.config\opencode\opencode.jsonc` добавьте плагин вторым
@@ -71,10 +72,7 @@ npm run build
 ```jsonc
 "plugin": [
   "<path-to-opencode-semantic-memory-plugin>",
-  [
-    "C:/<path-to-repo>/plugin",
-    { "python": "C:/<python>" }
-  ]
+  "C:/<path-to-repo>/plugin"
 ]
 ```
 
@@ -86,7 +84,7 @@ npm run build
 cd ~/path-to-repo/plugin
 npm install
 npm run build
-<python> scripts/install_deltas.py
+python scripts/install_deltas.py
 ```
 
 В `~/.config/opencode/opencode.jsonc` (или `opencode.json`) добавьте плагин
@@ -95,10 +93,7 @@ npm run build
 ```jsonc
 "plugin": [
   "<path-to-opencode-semantic-memory-plugin>",
-  [
-    "/home/<user>/path-to-repo/plugin",
-    { "python": "/home/<user>/.venv/bin/python" }
-  ]
+  "/home/<user>/path-to-repo/plugin"
 ]
 ```
 
@@ -107,18 +102,19 @@ npm run build
 ## Команды
 
 `<plugin-dir>` — каталог `plugin` этого репозитория (после установки плагина
-через npm — каталог пакета плагина), `<python>` — интерпретатор с
-`opencode-semantic-memory`. Команды можно запускать вручную и без OpenCode.
+через npm — каталог пакета плагина). `python` в командах — интерпретатор из
+`PATH`, в котором установлен `opencode-semantic-memory` (на Linux/macOS может
+называться `python3`). Команды можно запускать вручную и без OpenCode.
 
 ```text
-<python> <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> [--dry-run]
-<python> <plugin-dir>/scripts/ghmem_rollback.py --redo --session <sessionID> [--dry-run]
-<python> <plugin-dir>/scripts/ghmem_rollback.py --commit --session <sessionID>
-<python> <plugin-dir>/scripts/ghmem_rollback.py --status | --verify | --repair
+python <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> [--dry-run]
+python <plugin-dir>/scripts/ghmem_rollback.py --redo --session <sessionID> [--dry-run]
+python <plugin-dir>/scripts/ghmem_rollback.py --commit --session <sessionID>
+python <plugin-dir>/scripts/ghmem_rollback.py --status | --verify | --repair
 
-<python> <plugin-dir>/scripts/install_deltas.py [--check | --uninstall]
-<python> <plugin-dir>/scripts/ghmem_write_ctx.py set|release --session <sessionID> [--lease-ms <ms>]
-<python> <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --restore DIR]
+python <plugin-dir>/scripts/install_deltas.py [--check | --uninstall]
+python <plugin-dir>/scripts/ghmem_write_ctx.py set|release --session <sessionID> [--lease-ms <ms>]
+python <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --restore DIR]
 ```
 
 | Скрипт | Назначение |
@@ -213,7 +209,7 @@ OpenCode
  └─ плагин opencode-semantic-memory-rollback       (этот репозиторий)
       ├─ слушает события session.revert.staged | cleared | committed
       ├─ на хуках execute.before / execute.after ставит метку сессии
-      └─ запускает скрипты из <plugin>/scripts выбранным интерпретатором
+      └─ запускает скрипты из <plugin>/scripts через python из PATH
 
 memory.db (SQLite)
  ├─ memories              — сами записи (штатная таблица продукта)
@@ -348,8 +344,8 @@ session.revert.cleared → --redo --session <id>
 ## Тесты
 
 Тестам не нужен установленный в OpenCode плагин надстройки и не нужны
-пользовательские данные: достаточно Python-интерпретатора с установленным
-продуктом `opencode-semantic-memory`.
+пользовательские данные: достаточно, чтобы `python` (или `python3`) из `PATH`
+имел установленный продукт `opencode-semantic-memory`.
 
 ### Откуда берётся база для тестов
 
@@ -375,7 +371,7 @@ session.revert.cleared → --redo --session <id>
 cd <path-to-repo>
 
 # Тесты скриптов: 24 теста
-<python> -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 
 # Тесты плагина: 19 тестов (после сборки из «Быстрого старта»)
 cd plugin

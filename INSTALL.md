@@ -15,9 +15,11 @@
   `~/projects/opencode-semantic-memory-rollback` или
   `C:\projects\opencode-semantic-memory-rollback`);
 - `<plugin-dir>` — каталог плагина: `<path-to-repo>/plugin` (после установки
-  через npm — каталог пакета плагина);
-- `<python>` — интерпретатор Python 3.11+, в котором **уже установлен**
-  `opencode-semantic-memory`.
+  через npm — каталог пакета плагина).
+
+`python` в командах — интерпретатор Python 3.11+ из `PATH`, в котором **уже
+установлен** `opencode-semantic-memory` (на Linux/macOS может называться
+`python3`).
 
 ## 1. Требования
 
@@ -31,32 +33,35 @@
 
 Надстройка **не устанавливает** `opencode-semantic-memory` и не подтягивает его
 автоматически: она зависит от продукта, а не наоборот. Если продукт не найден в
-выбранном интерпретаторе, установка плагина завершается ошибкой с инструкцией
-(см. раздел 3).
+Python из `PATH`, установка плагина завершается ошибкой с инструкцией (см.
+раздел 3).
 
 Автоматически при `npm install` в `plugin/` ставится только необходимое для
 сборки плагина: `@opencode/plugin`, `typescript`, `@types/node`.
 
-## 2. Выбор Python-интерпретатора
+## 2. Python из PATH
 
 Скрипты надстройки используют классы продукта (`VectorStorage`,
 `EmbeddingEngine`) и стандартную библиотеку, поэтому им нужен интерпретатор, в
-котором импортируется `opencode_memory`. Проверить интерпретатор можно так:
+котором импортируется `opencode_memory`. Плагин и проверка `npm install` ищут
+только интерпретатор из `PATH`: `python3` (Linux/macOS), затем `python`.
+Опции в конфиге и отдельной переменной окружения для пути к Python нет.
+
+Проверить интерпретатор можно так:
 
 ```text
-<python> -c "import opencode_memory, importlib.metadata as m; print(m.version('opencode-semantic-memory'))"
+python -c "import opencode_memory, importlib.metadata as m; print(m.version('opencode-semantic-memory'))"
 ```
 
-Если `opencode-semantic-memory` установлен в отдельном виртуальном окружении
-(например, его создал установочный скрипт продукта), укажите путь к его
-интерпретатору — это нормально и не требует установки надстройки в это
-окружение.
+Подходят оба варианта:
 
-Плагин ищет интерпретатор в таком порядке:
+- `opencode-semantic-memory` установлен в глобальный Python, который доступен в
+  `PATH` как `python` (или `python3`);
+- продукт установлен в виртуальное окружение проекта — тогда активируйте это
+  окружение перед запуском OpenCode, чтобы его `python` оказался первым в `PATH`.
 
-1. опция `"python"` в элементе плагина в конфигурации OpenCode;
-2. переменная окружения `OPENCODE_MEMORY_ROLLBACK_PYTHON`;
-3. `python3` (Linux/macOS), затем `python` в `PATH`.
+Если в `PATH` первым стоит другой Python без продукта, проверка завершится
+ошибкой; активируйте нужный venv или установите продукт в глобальный Python.
 
 ## 3. Сборка плагина
 
@@ -64,7 +69,6 @@ Windows (PowerShell):
 
 ```powershell
 cd <path-to-repo>\plugin
-$env:OPENCODE_MEMORY_ROLLBACK_PYTHON = "<python>"
 npm install
 npm run build
 ```
@@ -73,7 +77,6 @@ Linux/macOS:
 
 ```bash
 cd <path-to-repo>/plugin
-export OPENCODE_MEMORY_ROLLBACK_PYTHON="<python>"
 npm install
 npm run build
 ```
@@ -90,9 +93,9 @@ Install opencode-semantic-memory first, for example:
 ```
 
 Ничего при этом не устанавливается — нужно сначала установить и настроить сам
-`opencode-semantic-memory` (по его инструкции), а затем повторить `npm install`
-или указать правильный интерпретатор через
-`OPENCODE_MEMORY_ROLLBACK_PYTHON`.
+`opencode-semantic-memory` (по его инструкции) так, чтобы его Python был доступен
+в `PATH` (глобально или через активированный venv), а затем повторить
+`npm install`.
 
 Проверка сборки: в `plugin/dist` появились `index.js`, `tools.js`,
 `ctx-guard.js`, `runner.js`, `write-ctx.js` и другие модули. В npm-пакет
@@ -106,17 +109,14 @@ Install opencode-semantic-memory first, for example:
 - Linux/macOS: `~/.config/opencode/opencode.jsonc` (или `opencode.json`).
 
 Добавьте в существующий массив `plugin` второй элемент — путь к плагину
-надстройки и интерпретатор с `opencode-semantic-memory`:
+надстройки:
 
 Windows:
 
 ```jsonc
 "plugin": [
   "<path-to-opencode-semantic-memory-plugin>",
-  [
-    "C:/<path-to-repo>/plugin",
-    { "python": "C:/<path-to-python>/python.exe" }
-  ]
+  "C:/<path-to-repo>/plugin"
 ]
 ```
 
@@ -125,16 +125,14 @@ Linux/macOS:
 ```jsonc
 "plugin": [
   "<path-to-opencode-semantic-memory-plugin>",
-  [
-    "/home/<user>/path-to-repo/plugin",
-    { "python": "/home/<user>/.venv/bin/python" }
-  ]
+  "/home/<user>/path-to-repo/plugin"
 ]
 ```
 
-Путь к плагину должен быть абсолютным. Вместо опции `"python"` можно один раз
-задать переменную окружения `OPENCODE_MEMORY_ROLLBACK_PYTHON` с путём к
-интерпретатору.
+Путь к плагину должен быть абсолютным. Python-интерпретатор плагин берёт из
+`PATH` процесса OpenCode; чтобы использовался Python из venv, запускайте
+OpenCode из активированного окружения (или установите продукт в глобальный
+Python).
 
 ## 5. Установка таблиц и триггеров в `memory.db`
 
@@ -144,17 +142,17 @@ Linux/macOS:
 Windows:
 
 ```powershell
-& "<python>" <plugin-dir>\scripts\install_deltas.py --check
-& "<python>" <plugin-dir>\scripts\install_deltas.py
-& "<python>" <plugin-dir>\scripts\install_deltas.py --check
+& "python" <plugin-dir>\scripts\install_deltas.py --check
+& "python" <plugin-dir>\scripts\install_deltas.py
+& "python" <plugin-dir>\scripts\install_deltas.py --check
 ```
 
 Linux/macOS:
 
 ```bash
-"<python>" <plugin-dir>/scripts/install_deltas.py --check
-"<python>" <plugin-dir>/scripts/install_deltas.py
-"<python>" <plugin-dir>/scripts/install_deltas.py --check
+"python" <plugin-dir>/scripts/install_deltas.py --check
+"python" <plugin-dir>/scripts/install_deltas.py
+"python" <plugin-dir>/scripts/install_deltas.py --check
 ```
 
 До установки `--check` возвращает код 1 (`installed: false`), после установки —
@@ -174,8 +172,8 @@ Linux/macOS:
 2. Проверьте статус и согласованность:
 
 ```text
-<python> <plugin-dir>/scripts/ghmem_rollback.py --status
-<python> <plugin-dir>/scripts/ghmem_rollback.py --verify
+python <plugin-dir>/scripts/ghmem_rollback.py --status
+python <plugin-dir>/scripts/ghmem_rollback.py --verify
 ```
 
 Ожидается:
@@ -196,8 +194,10 @@ write-ctx backend: node:sqlite db=...      (или python)
 [schema] add-on schema is up to date
 ```
 
-Если вместо `python:` написано `no Python interpreter ... found`, проверьте
-опцию `"python"` в конфиге или переменную `OPENCODE_MEMORY_ROLLBACK_PYTHON`.
+Если вместо `python:` написано `no Python interpreter ... found`, проверьте,
+что `python` (или `python3`) из `PATH` импортирует `opencode_memory`. Если
+продукт установлен в venv, активируйте его перед запуском OpenCode; если
+глобально — убедитесь, что глобальный Python первый в `PATH`.
 
 4. Живая проверка:
 
@@ -212,10 +212,10 @@ write-ctx backend: node:sqlite db=...      (или python)
   (`reverted: 0`).
 
 Посмотреть последние дельты (пример для Windows PowerShell; на Linux/macOS
-используйте `$HOME` и `<python>`):
+используйте `$HOME` и `python3`):
 
 ```powershell
-& "<python>" -X utf8 -c "import sqlite3,os; c=sqlite3.connect('file:'+os.path.expanduser('~/.local/share/opencode-memory/memory.db')+'?mode=ro', uri=True); print(*c.execute('select seq, op, memory_id, session_id, reverted, reverted_by from memory_deltas order by seq desc limit 5').fetchall(), sep='\n')"
+& "python" -X utf8 -c "import sqlite3,os; c=sqlite3.connect('file:'+os.path.expanduser('~/.local/share/opencode-memory/memory.db')+'?mode=ro', uri=True); print(*c.execute('select seq, op, memory_id, session_id, reverted, reverted_by from memory_deltas order by seq desc limit 5').fetchall(), sep='\n')"
 ```
 
 ## 7. Обновление
@@ -227,7 +227,7 @@ cd plugin
 npm install
 npm run build
 cd ..
-<python> plugin/scripts/install_deltas.py
+python plugin/scripts/install_deltas.py
 ```
 
 Перезапустите OpenCode.
@@ -236,7 +236,6 @@ cd ..
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `OPENCODE_MEMORY_ROLLBACK_PYTHON` | интерпретатор с `opencode-semantic-memory` | ищется `python3` (Linux/macOS), затем `python` в `PATH` |
 | `GSM_ROLLBACK_DB` | путь к `memory.db` | `~/.local/share/opencode-memory/memory.db` |
 | `GSM_ROLLBACK_VECTORS` | путь к LanceDB | `~/.local/share/opencode-memory/vectors` |
 | `GSM_ROLLBACK_DATA_DIR` | базовый каталог данных | `~/.local/share/opencode-memory` |
@@ -250,16 +249,16 @@ cd ..
 | Файл | Что пишет |
 |---|---|
 | `~/.local/state/opencode-memory/rollback.log` | журнал операций CLI: параметры, результат JSON, ошибки |
-| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный интерпретатор, backend метки, события revert, запуски |
+| `~/.local/state/opencode-memory/rollback-plugin.log` | лог плагина: выбранный python из PATH, backend метки, события revert, запуски |
 | `~/.local/state/opencode-memory/rollback.lock` | lock-файл (pid, время) на время операции |
 | `~/.local/share/opencode-memory/backups/ghmem_backup_*` | полные бэкапы каталога данных, созданные командой `ghmem_backup.py` |
 
 Полезные команды:
 
 ```text
-<python> <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> --dry-run
-<python> <plugin-dir>/scripts/ghmem_rollback.py --repair
-<python> <plugin-dir>/scripts/ghmem_backup.py --cold
+python <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> --dry-run
+python <plugin-dir>/scripts/ghmem_rollback.py --repair
+python <plugin-dir>/scripts/ghmem_backup.py --cold
 ```
 
 Коды возврата `ghmem_rollback.py`: `0` — успех; `1` — ошибка, ничего не изменено
@@ -280,7 +279,7 @@ cd ..
 3. При необходимости удалите объекты надстройки из `memory.db`:
 
 ```text
-<python> <plugin-dir>/scripts/install_deltas.py --uninstall
+python <plugin-dir>/scripts/install_deltas.py --uninstall
 ```
 
 Команда сначала делает автобэкап `memory.db`, затем удаляет триггеры
@@ -292,9 +291,9 @@ cd ..
 
 ## 11. Тесты
 
-Тестам нужен Python-интерпретатор с установленным `opencode-semantic-memory`;
-установленный плагин надстройки в OpenCode не требуется. Живая база, её
-векторы и пользовательские бэкапы не используются.
+Тестам нужен `python` (или `python3`) из `PATH` с установленным
+`opencode-semantic-memory`; установленный плагин надстройки в OpenCode не
+требуется. Живая база, её векторы и пользовательские бэкапы не используются.
 
 Для каждого теста `tests/support.py` создаёт отдельную временную базу по схеме
 продукта (`SQLiteStorage`) с тестовыми записями и векторами (`EmbeddingEngine`
@@ -302,7 +301,7 @@ cd ..
 
 ```bash
 cd <path-to-repo>
-<python> -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 cd plugin
 npm test
 ```
