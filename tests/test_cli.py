@@ -76,7 +76,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         self.assertTrue(data["status"]["installed"])
-        self.assertEqual(data["status"]["schema_version"], 3)
+        self.assertEqual(data["status"]["schema_version"], 1)
 
     def test_bad_arguments_exit_2(self) -> None:
         res = self.run_cli("--no-such-option")

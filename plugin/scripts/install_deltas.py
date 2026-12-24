@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Install / upgrade / check / uninstall the rollback schema in memory.db.
+"""Install / check / uninstall the rollback schema in memory.db.
 
-  install_deltas.py [--db <path>]              install or upgrade (idempotent)
+  install_deltas.py [--db <path>]              install the schema (idempotent)
   install_deltas.py --check [--db <path>]      exit 0 when schema is current
   install_deltas.py --uninstall [--db <path>]  backup, then drop add-on objects
 
 The add-on never touches the product's ``schema_migrations`` or
 ``schema_version``. Its own version is stored in ``memory_rollback_meta``
-(current schema version: 3). Existing ``memory_deltas`` rows are preserved;
-version 3 removes the legacy delta triggers and ``memory_write_ctx`` table.
+(current schema version: 1). Existing ``memory_deltas`` rows are preserved.
 """
 
 from __future__ import annotations
@@ -32,41 +31,15 @@ from impl import paths  # noqa: E402
 from impl.backup import auto_backup  # noqa: E402
 from impl.deltas import (  # noqa: E402
     INDEX_STATEMENTS,
-    LEGACY_TABLE_NAMES,
-    LEGACY_TRIGGER_NAMES,
     MEMORY_COLUMNS,
     SCHEMA_VERSION,
     TABLE_STATEMENTS,
 )
 
-# Columns earlier layouts may lack in existing tables.
-_DELTA_COLUMNS: dict[str, str] = {
-    "op": "TEXT",
-    "memory_id": "INTEGER",
-    "old_json": "TEXT",
-    "new_json": "TEXT",
-    "session_id": "TEXT",
-    "created_ms": "INTEGER",
-    "reverted": "INTEGER NOT NULL DEFAULT 0",
-    "reverted_at": "TEXT",
-    "reverted_by": "TEXT",
-    "note": "TEXT",
-}
-_STATE_COLUMNS: dict[str, str] = {
-    "active": "INTEGER NOT NULL DEFAULT 0",
-    "pending_json": "TEXT",
-}
-
 _CURRENT_TABLES = (
     "memory_deltas",
     "memory_rollback_state",
     "memory_rollback_meta",
-)
-_DROP_ORDER = (
-    "memory_deltas",
-    "memory_rollback_state",
-    "memory_rollback_meta",
-    "memory_write_ctx",
 )
 
 
@@ -84,20 +57,6 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
         ).fetchone()
         is not None
     )
-
-
-def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
-    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-
-
-def _existing_legacy_triggers(conn: sqlite3.Connection) -> list[str]:
-    placeholders = ", ".join("?" for _ in LEGACY_TRIGGER_NAMES)
-    rows = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-        f"AND name IN ({placeholders}) ORDER BY name",
-        LEGACY_TRIGGER_NAMES,
-    ).fetchall()
-    return [r[0] for r in rows]
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str | None:
@@ -130,29 +89,16 @@ def inspect(conn: sqlite3.Connection) -> dict:
     installed = _table_exists(conn, "memory_deltas")
     version = _meta_get(conn, "schema_version")
     version_int = int(version) if version and version.isdigit() else None
-    legacy_triggers = _existing_legacy_triggers(conn)
-    all_triggers = sorted(
-        r[0]
-        for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-            "AND name LIKE 'memories_delta_%'"
-        )
-    )
-    has_write_ctx = any(_table_exists(conn, name) for name in LEGACY_TABLE_NAMES)
-    tables = {name: _table_exists(conn, name) for name in _DROP_ORDER}
+    tables = {name: _table_exists(conn, name) for name in _CURRENT_TABLES}
     return {
         "installed": installed,
         "schema_version": version_int,
         "expected_schema_version": SCHEMA_VERSION,
         "tables": tables,
-        "triggers": all_triggers,
-        "legacy_triggers": legacy_triggers,
-        "has_write_ctx": has_write_ctx,
         "up_to_date": bool(
             installed
             and version_int == SCHEMA_VERSION
-            and not legacy_triggers
-            and not has_write_ctx
+            and all(tables.values())
         ),
         "warnings": _columns_warning(conn),
     }
@@ -160,60 +106,24 @@ def inspect(conn: sqlite3.Connection) -> dict:
 
 def install(db_path: Path) -> dict:
     conn = connect(db_path)
-    backup: Path | None = None
+    created: list[str] = []
     try:
-        old_version = _meta_get(conn, "schema_version")
-        legacy_triggers_before = _existing_legacy_triggers(conn)
-        write_ctx_before = _table_exists(conn, "memory_write_ctx")
-        needs_migration = bool(
-            old_version in ("1", "2") or legacy_triggers_before or write_ctx_before
-        )
-        if needs_migration and Path(db_path).is_file():
-            conn.close()
-            backup = auto_backup(db_path)
-            conn = connect(db_path)
-
         if not _table_exists(conn, "memories"):
             raise RuntimeError(
                 f"{db_path}: table 'memories' not found; is this the memory database?"
             )
-
-        created: list[str] = []
-        altered: list[str] = []
-        dropped_triggers: list[str] = []
-        dropped_tables: list[str] = []
+        old_version = _meta_get(conn, "schema_version")
         conn.execute("BEGIN IMMEDIATE")
         try:
             for name, sql in TABLE_STATEMENTS:
                 if not _table_exists(conn, name):
                     conn.execute(sql)
                     created.append(name)
-            for table, wanted in (
-                ("memory_deltas", _DELTA_COLUMNS),
-                ("memory_rollback_state", _STATE_COLUMNS),
-            ):
-                if not _table_exists(conn, table):
-                    continue
-                have = _columns(conn, table)
-                for col, decl in wanted.items():
-                    if col not in have:
-                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
-                        altered.append(f"{table}.{col}")
             for sql in INDEX_STATEMENTS:
                 conn.execute(sql)
             conn.execute(
                 "INSERT OR IGNORE INTO memory_rollback_state(id, active) VALUES (1, 0)"
             )
-            # Legacy cleanup only: schema version 3 never creates triggers.
-            # Old triggers must be dropped so they cannot fire alongside the
-            # proxy-written deltas (and the old context table must disappear).
-            for name in _existing_legacy_triggers(conn):
-                conn.execute(f"DROP TRIGGER IF EXISTS {name}")
-                dropped_triggers.append(name)
-            for name in LEGACY_TABLE_NAMES:
-                if _table_exists(conn, name):
-                    conn.execute(f"DROP TABLE {name}")
-                    dropped_tables.append(name)
             now = datetime.now(UTC).isoformat(timespec="seconds")
             if old_version != str(SCHEMA_VERSION):
                 conn.execute(
@@ -247,18 +157,8 @@ def install(db_path: Path) -> dict:
     return {
         "operation": "install",
         "db": str(db_path),
-        "backup": str(backup) if backup else None,
-        "changed": bool(
-            created
-            or altered
-            or dropped_triggers
-            or dropped_tables
-            or old_version != str(SCHEMA_VERSION)
-        ),
+        "changed": bool(created or old_version != str(SCHEMA_VERSION)),
         "created": created,
-        "altered": altered,
-        "dropped_triggers": dropped_triggers,
-        "dropped_tables": dropped_tables,
         "deltas_preserved": deltas,
         **info,
     }
@@ -268,14 +168,10 @@ def uninstall(db_path: Path) -> dict:
     backup = auto_backup(db_path)
     conn = connect(db_path)
     dropped: list[str] = []
-    dropped_triggers: list[str] = []
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for name in _existing_legacy_triggers(conn):
-                conn.execute(f"DROP TRIGGER IF EXISTS {name}")
-                dropped_triggers.append(name)
-            for table in _DROP_ORDER:
+            for table in reversed(_CURRENT_TABLES):
                 if _table_exists(conn, table):
                     conn.execute(f"DROP TABLE {table}")
                     dropped.append(table)
@@ -292,8 +188,7 @@ def uninstall(db_path: Path) -> dict:
         "operation": "uninstall",
         "db": str(db_path),
         "backup": str(backup) if backup else None,
-        "dropped": dropped,
-        "dropped_triggers": dropped_triggers,
+        "dropped": sorted(dropped),
     }
 
 

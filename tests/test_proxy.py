@@ -371,17 +371,18 @@ class ProxyTest(unittest.TestCase):
             1,
         )
 
-    def test_v2_schema_guard_forwards_without_delta(self) -> None:
+    def test_outdated_schema_forwards_without_delta(self) -> None:
         self.conn.execute(
-            "CREATE TRIGGER memories_delta_ai AFTER INSERT ON memories "
-            "BEGIN SELECT 1; END"
+            "UPDATE memory_rollback_meta SET value = '999' WHERE key = 'schema_version'"
         )
         status, _ = self.tool_call(
-            "remember", {"content": "while v2", "category": "fact"}
+            "remember", {"content": "while outdated", "category": "fact"}
         )
         self.assertEqual(status, 200)
         self.assertEqual(self.deltas(), [])
-        self.conn.execute("DROP TRIGGER memories_delta_ai")
+        self.conn.execute(
+            "UPDATE memory_rollback_meta SET value = '1' WHERE key = 'schema_version'"
+        )
 
     def test_busy_rollback_lock_forwards_without_delta(self) -> None:
         lock = FileLock(self.state / "rollback.lock", timeout=2.0)

@@ -387,9 +387,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
             try:
                 conn = _connect_db(config)
-                if not attribution.schema_is_v3(conn):
+                if not attribution.schema_is_current(conn):
                     logger.warning(
-                        "add-on schema is not version 3; forward untracked "
+                        "add-on schema is missing or outdated; forward untracked "
                         "(run install_deltas.py)"
                     )
                     return self._forward("POST", body)

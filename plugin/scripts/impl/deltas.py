@@ -5,35 +5,19 @@ registered in the product's migrations or ``schema_version``. The product
 keeps running on its own schema version; these are extra objects in the same
 database.
 
-Schema version of the add-on:
-
-  1  interim implementation (memory_write_ctx without ts_ms/lease_ms,
-     INSERT trigger deleting every reverted delta globally)
-  2  trigger-based attribution with time-limited write context (lease)
-  3  MCP proxy attribution: no triggers, no memory_write_ctx; the proxy
-     writes memory_deltas itself after the memory tool returns
+Attribution is done by the MCP proxy (``ghmem_mcp_proxy.py``) after a memory
+tool returns; the database has no delta triggers and no write-context table.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 1
 
 # Milliseconds since the epoch by SQLite's own clock, so ordering never
 # depends on the wall clock of a particular process.
 NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
-
-# Trigger names used by schema versions 1 and 2. They are dropped by the
-# version 3 installer and must never be recreated.
-LEGACY_TRIGGER_NAMES: tuple[str, ...] = (
-    "memories_delta_ai",
-    "memories_delta_au",
-    "memories_delta_ad",
-)
-
-# Table used by schema versions 1 and 2; dropped by the version 3 installer.
-LEGACY_TABLE_NAMES: tuple[str, ...] = ("memory_write_ctx",)
 
 # Columns of the product's ``memories`` table captured in every delta.
 MEMORY_COLUMNS: tuple[str, ...] = (
@@ -145,19 +129,11 @@ _SEED_META = (
 
 
 def delta_ddl() -> str:
-    """Full idempotent DDL script for a fresh database.
-
-    Also removes legacy triggers and ``memory_write_ctx`` so applying the
-    schema directly always leaves a version 3 database.
-    """
+    """Full idempotent DDL script for a fresh database."""
     parts: list[str] = [sql for _name, sql in TABLE_STATEMENTS]
     parts.extend(INDEX_STATEMENTS)
     parts.append(_SEED_STATE)
     parts.append(_SEED_META)
-    for name in LEGACY_TRIGGER_NAMES:
-        parts.append(f"DROP TRIGGER IF EXISTS {name}")
-    for name in LEGACY_TABLE_NAMES:
-        parts.append(f"DROP TABLE IF EXISTS {name}")
     return ";\n".join(p.strip().rstrip(";") for p in parts) + ";\n"
 
 

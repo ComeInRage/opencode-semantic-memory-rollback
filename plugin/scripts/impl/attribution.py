@@ -19,14 +19,12 @@ import sqlite3
 from typing import Any
 
 from .deltas import (
-    LEGACY_TABLE_NAMES,
-    LEGACY_TRIGGER_NAMES,
     MEMORY_COLUMNS,
     NOW_MS,
     SCHEMA_VERSION,
 )
 
-# Tools whose memory changes are tracked in schema version 3.
+# Tools whose memory changes are tracked by the proxy.
 TRACKED_TOOLS: frozenset[str] = frozenset(
     {
         "remember",
@@ -95,22 +93,11 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     )
 
 
-def schema_is_v3(conn: sqlite3.Connection) -> bool:
-    """True when the add-on schema is current and legacy objects are gone."""
+def schema_is_current(conn: sqlite3.Connection) -> bool:
+    """True when the add-on tables are installed at the current version."""
     if not _table_exists(conn, "memory_deltas"):
         return False
     if not _table_exists(conn, "memory_rollback_meta"):
-        return False
-    for name in LEGACY_TABLE_NAMES:
-        if _table_exists(conn, name):
-            return False
-    placeholders = ", ".join("?" for _ in LEGACY_TRIGGER_NAMES)
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'trigger' "
-        f"AND name IN ({placeholders}) LIMIT 1",
-        LEGACY_TRIGGER_NAMES,
-    ).fetchone()
-    if row is not None:
         return False
     row = conn.execute(
         "SELECT value FROM memory_rollback_meta WHERE key = 'schema_version'"
@@ -386,7 +373,7 @@ def attribute_response(
     """
     if not snapshot or not session_id:
         return []
-    if not schema_is_v3(conn):
+    if not schema_is_current(conn):
         return []
     payload = parse_tool_result(response_text)
     if payload is None:

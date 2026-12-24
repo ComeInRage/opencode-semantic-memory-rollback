@@ -17,7 +17,7 @@ from impl.attribution import (  # noqa: E402
     attribute_response,
     is_tracked_tool,
     parse_tool_result,
-    schema_is_v3,
+    schema_is_current,
     snapshot_before,
 )
 from impl.deltas import apply_delta_schema  # noqa: E402
@@ -40,8 +40,8 @@ class AttributionTest(unittest.TestCase):
     def deltas(self):
         return [dict(r) for r in self.conn.execute("SELECT * FROM memory_deltas ORDER BY seq")]
 
-    def test_schema_v3_has_no_legacy_objects(self) -> None:
-        self.assertTrue(schema_is_v3(self.conn))
+    def test_schema_has_no_triggers_or_write_ctx(self) -> None:
+        self.assertTrue(schema_is_current(self.conn))
         tables = {
             r[0]
             for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -184,15 +184,14 @@ class AttributionTest(unittest.TestCase):
         self.assertIsNone(parse_tool_result("Error: x"))
         self.assertEqual(self.deltas(), [])
 
-    def test_v2_schema_guard_prevents_duplicate_deltas(self) -> None:
+    def test_schema_guard_prevents_deltas_without_current_schema(self) -> None:
         snap = snapshot_before(
             self.conn, "remember", {"content": "guarded", "category": "fact"}
         )
         self.conn.execute(
-            "CREATE TRIGGER memories_delta_ai AFTER INSERT ON memories "
-            "BEGIN SELECT 1; END"
+            "UPDATE memory_rollback_meta SET value = '999' WHERE key = 'schema_version'"
         )
-        self.assertFalse(schema_is_v3(self.conn))
+        self.assertFalse(schema_is_current(self.conn))
         mid = S.insert_memory(self.conn, "guarded")
         self.assertEqual(
             attribute_response(
@@ -201,7 +200,10 @@ class AttributionTest(unittest.TestCase):
             [],
         )
         self.assertEqual(self.deltas(), [])
-        self.conn.execute("DROP TRIGGER memories_delta_ai")
+        self.conn.execute(
+            "UPDATE memory_rollback_meta SET value = '1' WHERE key = 'schema_version'"
+        )
+        self.assertTrue(schema_is_current(self.conn))
 
     def test_insert_closes_only_same_session_branch(self) -> None:
         boundary = int(time.time() * 1000) - 1000
