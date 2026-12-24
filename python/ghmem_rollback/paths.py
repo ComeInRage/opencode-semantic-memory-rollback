@@ -1,11 +1,11 @@
 """Path resolution for the add-on scripts and helper commands.
 
 Every path can be overridden through the environment; defaults match a
-standard opencode-memory installation on Windows (and POSIX).
+standard opencode-semantic-memory installation (`~/.local/share/opencode-memory`).
 
-  OPENCODE_MEMORY_PYTHON     python executable of the product venv
   GSM_ROLLBACK_DB            memory.db path
   GSM_ROLLBACK_VECTORS       LanceDB vectors directory
+  GSM_ROLLBACK_DATA_DIR      base data directory (db + vectors)
   GSM_ROLLBACK_OPENCODE_DB   OpenCode database (read-only)
   GSM_ROLLBACK_STATE_DIR     log / lock directory
 """
@@ -18,23 +18,6 @@ from pathlib import Path
 
 def home() -> Path:
     return Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or "~").expanduser()
-
-
-def install_dir() -> Path:
-    return Path(
-        os.environ.get("OPENCODE_MEMORY_INSTALL_DIR")
-        or (home() / ".local" / "share" / "opencode-memory-install")
-    ).expanduser()
-
-
-def venv_python() -> Path:
-    override = os.environ.get("OPENCODE_MEMORY_PYTHON")
-    if override:
-        return Path(override).expanduser()
-    base = install_dir() / ".venv"
-    if os.name == "nt":
-        return base / "Scripts" / "python.exe"
-    return base / "bin" / "python"
 
 
 def data_dir() -> Path:

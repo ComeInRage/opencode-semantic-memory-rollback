@@ -1,6 +1,6 @@
 """opencode-semantic-memory-rollback: rollback/redo of persistent memory.
 
-The package lives outside the product (opencode-memory). It talks to the
+The package lives outside the product (opencode-semantic-memory). It talks to the
 product only through its public classes (VectorStorage, EmbeddingEngine) and
 through the SQLite tables created by scripts/install_deltas.py.
 """

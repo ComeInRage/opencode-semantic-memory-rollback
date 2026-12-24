@@ -1,5 +1,5 @@
 /**
- * Running ghmem_rollback.py for revert events.
+ * Running the rollback CLI for revert events.
  *
  * Operations of one session are strictly chained: the next one starts only
  * after the previous child process exited. Different sessions are serialised
@@ -12,11 +12,14 @@ import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Logger } from './log.js';
 import { MAX_LOG_BYTES } from './log.js';
+import { pythonEnv } from './paths.js';
 import type { RevertEvent } from './revert-events.js';
 
+export const ROLLBACK_MODULE = 'ghmem_rollback.cli_rollback';
+
 export interface RunnerOptions {
-  python: string;
-  script: string;
+  /** Resolved Python command, or null when no suitable interpreter was found. */
+  python: string | null;
   logFile: string;
   log: Logger;
   timeoutMs?: number;
@@ -35,8 +38,7 @@ export function revertArgs(ev: RevertEvent): string[] {
 
 export class RollbackRunner {
   private readonly chains = new Map<string, Promise<void>>();
-  private readonly python: string;
-  private readonly script: string;
+  private readonly python: string | null;
   private readonly logFile: string;
   private readonly log: Logger;
   private readonly timeoutMs: number;
@@ -44,7 +46,6 @@ export class RollbackRunner {
 
   constructor(opts: RunnerOptions) {
     this.python = opts.python;
-    this.script = opts.script;
     this.logFile = opts.logFile;
     this.log = opts.log;
     this.timeoutMs = opts.timeoutMs ?? 10 * 60_000;
@@ -77,7 +78,12 @@ export class RollbackRunner {
 
   private spawnOne(args: string[], ev: RevertEvent): Promise<void> {
     return new Promise<void>((resolve) => {
-      this.log(`[rollback] spawn: ${this.python} ${this.script} ${args.join(' ')}`);
+      if (!this.python) {
+        this.log(`[rollback] no Python interpreter resolved; cannot run ${ev.kind} for ${ev.sessionID}`);
+        resolve();
+        return;
+      }
+      this.log(`[rollback] spawn: ${this.python} -m ${ROLLBACK_MODULE} ${args.join(' ')}`);
       const out = this.openLog();
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,9 +96,10 @@ export class RollbackRunner {
       };
       let child: ReturnType<typeof spawn>;
       try {
-        child = this.spawnFn(this.python, [this.script, ...args], {
+        child = this.spawnFn(this.python, ['-m', ROLLBACK_MODULE, ...args], {
           stdio: ['ignore', out ?? 'ignore', out ?? 'ignore'],
           windowsHide: true,
+          env: pythonEnv(),
         });
       } catch (err) {
         if (out !== undefined) {

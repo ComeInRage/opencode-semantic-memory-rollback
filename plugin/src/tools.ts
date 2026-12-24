@@ -29,7 +29,7 @@ export const DEFAULT_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'set_review_interval',
   'workflow',
   'subconscious_observe',
-  // further tools of opencode-memory v0.71.0 that can touch memories
+  // further tools of opencode-semantic-memory v0.71.0 that can touch memories
   'ingest_file',
   'enrich_entity',
   'resolve_blocker',

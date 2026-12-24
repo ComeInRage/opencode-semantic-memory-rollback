@@ -4,14 +4,16 @@
  * Two backends, chosen at plugin start:
  *   - NodeSqliteCtxWriter: built-in node:sqlite when the host runtime has it
  *     (a few ms per call).
- *   - PythonHelperCtxWriter: synchronous spawnSync of the product venv python
- *     with scripts/ghmem_write_ctx.py (~100-150 ms per memory write call).
+ *   - PythonHelperCtxWriter: synchronous spawnSync of the resolved Python
+ *     interpreter running `ghmem_rollback.cli_write_ctx` (~100-150 ms per
+ *     memory write call).
  *
  * Both use the same conditional-swap SQL, so several OpenCode processes never
  * overwrite each other's fresh mark.
  */
 import { spawnSync } from 'node:child_process';
 import type { Logger } from './log.js';
+import { pythonEnv } from './paths.js';
 
 export interface WriteCtxWriter {
   readonly backend: string;
@@ -74,15 +76,13 @@ export class NodeSqliteCtxWriter implements WriteCtxWriter {
 }
 
 export class PythonHelperCtxWriter implements WriteCtxWriter {
-  readonly backend = 'python-helper';
+  readonly backend = 'python';
   private readonly python: string;
-  private readonly helper: string;
   private readonly dbPath: string;
   private readonly log: Logger;
 
-  constructor(python: string, helper: string, dbPath: string, log: Logger) {
+  constructor(python: string, dbPath: string, log: Logger) {
     this.python = python;
-    this.helper = helper;
     this.dbPath = dbPath;
     this.log = log;
   }
@@ -91,8 +91,8 @@ export class PythonHelperCtxWriter implements WriteCtxWriter {
     try {
       const res = spawnSync(
         this.python,
-        [this.helper, ...args, '--db', this.dbPath],
-        { timeout: 15_000, windowsHide: true, encoding: 'utf8' },
+        ['-m', 'ghmem_rollback.cli_write_ctx', ...args, '--db', this.dbPath],
+        { timeout: 15_000, windowsHide: true, encoding: 'utf8', env: pythonEnv() },
       );
       if (res.error) {
         this.log(`[write-ctx] helper error: ${res.error.message}`);
@@ -117,10 +117,20 @@ export class PythonHelperCtxWriter implements WriteCtxWriter {
   }
 }
 
+export class NullCtxWriter implements WriteCtxWriter {
+  readonly backend = 'none';
+  acquire(): boolean {
+    return false;
+  }
+  release(): void {
+    /* nothing */
+  }
+}
+
 export interface WriterOptions {
   dbPath: string;
-  python: string;
-  helperScript: string;
+  /** Resolved Python command, or null when no suitable interpreter was found. */
+  python: string | null;
   log: Logger;
 }
 
@@ -135,9 +145,11 @@ export async function createWriteCtxWriter(opts: WriterOptions): Promise<WriteCt
       writer.probe();
       return writer;
     }
-    opts.log('[write-ctx] node:sqlite has no DatabaseSync; falling back to python helper');
+    opts.log('[write-ctx] node:sqlite has no DatabaseSync; falling back to python');
   } catch (err) {
-    opts.log(`[write-ctx] node:sqlite unavailable (${String(err).slice(0, 160)}); falling back to python helper`);
+    opts.log(`[write-ctx] node:sqlite unavailable (${String(err).slice(0, 160)}); falling back to python`);
   }
-  return new PythonHelperCtxWriter(opts.python, opts.helperScript, opts.dbPath, opts.log);
+  if (opts.python) return new PythonHelperCtxWriter(opts.python, opts.dbPath, opts.log);
+  opts.log('[write-ctx] no Python interpreter with the add-on package found; session marks disabled');
+  return new NullCtxWriter();
 }

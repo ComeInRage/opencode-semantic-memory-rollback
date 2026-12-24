@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RollbackRunner, revertArgs } from '../dist/runner.js';
+import { ROLLBACK_MODULE, RollbackRunner, revertArgs } from '../dist/runner.js';
 
 const noopLog = () => {};
 
@@ -43,7 +43,6 @@ test('operations of one session run strictly in order', async () => {
     const { calls, fn } = fakeSpawn();
     const runner = new RollbackRunner({
       python: 'py',
-      script: 'script.py',
       logFile: join(dir, 'log.txt'),
       log: noopLog,
       spawnFn: fn,
@@ -53,14 +52,15 @@ test('operations of one session run strictly in order', async () => {
     const p3 = runner.submit({ kind: 'staged', sessionID: 'B', messageID: 'm2' });
     await new Promise((r) => setImmediate(r));
     assert.equal(calls.length, 2, 'first A op and B op start; second A op waits');
-    assert.deepEqual(calls[0].args.slice(1), ['--to-msg', 'm1', '--session', 'A']);
-    assert.deepEqual(calls[1].args.slice(1), ['--to-msg', 'm2', '--session', 'B']);
+    assert.deepEqual(calls[0].args.slice(0, 2), ['-m', ROLLBACK_MODULE]);
+    assert.deepEqual(calls[0].args.slice(2), ['--to-msg', 'm1', '--session', 'A']);
+    assert.deepEqual(calls[1].args.slice(2), ['--to-msg', 'm2', '--session', 'B']);
 
     calls[0].child.emit('exit', 0, null);
     await p1;
     await new Promise((r) => setImmediate(r));
     assert.equal(calls.length, 3, 'second A op starts after the first exits');
-    assert.deepEqual(calls[2].args.slice(1), ['--redo', '--session', 'A']);
+    assert.deepEqual(calls[2].args.slice(2), ['--redo', '--session', 'A']);
     calls[1].child.emit('exit', 0, null);
     calls[2].child.emit('exit', 0, null);
     await Promise.all([p2, p3]);
@@ -76,7 +76,6 @@ test('a hanging child is killed after the timeout', async () => {
     const { calls, fn } = fakeSpawn();
     const runner = new RollbackRunner({
       python: 'py',
-      script: 'script.py',
       logFile: join(dir, 'log.txt'),
       log: noopLog,
       spawnFn: fn,
@@ -99,12 +98,28 @@ test('spawn error resolves the chain instead of rejecting', async () => {
     };
     const runner = new RollbackRunner({
       python: 'missing',
-      script: 'script.py',
       logFile: join(dir, 'log.txt'),
       log: noopLog,
       spawnFn: fn,
     });
     await runner.submit({ kind: 'committed', sessionID: 'A' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missing python resolves without spawning', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gsm_runner_'));
+  try {
+    const { calls, fn } = fakeSpawn();
+    const runner = new RollbackRunner({
+      python: null,
+      logFile: join(dir, 'log.txt'),
+      log: noopLog,
+      spawnFn: fn,
+    });
+    await runner.submit({ kind: 'cleared', sessionID: 'A' });
+    assert.equal(calls.length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

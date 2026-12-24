@@ -5,7 +5,8 @@
  * CLI; marks memory-writing tool calls with the calling session so the SQLite
  * delta triggers attribute changes to the right session.
  *
- * The product (opencode-memory package, main plugin, daemon) is not modified.
+ * The product (opencode-semantic-memory package, main plugin, daemon) is not
+ * modified.
  */
 import { spawn } from 'node:child_process';
 import { Plugin } from '@opencode/plugin';
@@ -14,20 +15,20 @@ import { createLogger } from './log.js';
 import {
   dbPath,
   pluginLogFile,
-  pythonExecutable,
-  pythonExists,
-  scriptPath,
+  pythonEnv,
+  resolvePython,
 } from './paths.js';
 import { parseRevertEvent, RevertScheduler } from './revert-events.js';
 import { RollbackRunner } from './runner.js';
 import { leaseForTool, memoryToolName } from './tools.js';
 import { createWriteCtxWriter } from './write-ctx.js';
 
-function checkSchemaAsync(python: string, installScript: string, log: (m: string) => void): void {
+function checkSchemaAsync(python: string, log: (m: string) => void): void {
   try {
-    const child = spawn(python, [installScript, '--check'], {
+    const child = spawn(python, ['-m', 'ghmem_rollback.cli_install', '--check'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      env: pythonEnv(),
     });
     let out = '';
     child.stdout?.on('data', (d) => {
@@ -39,7 +40,8 @@ function checkSchemaAsync(python: string, installScript: string, log: (m: string
     child.on('error', (err) => log(`[schema] check failed to start: ${String(err)}`));
     child.on('exit', (code) => {
       if (code !== 0) {
-        log(`[schema] add-on schema is missing or outdated (exit ${code}); run install_deltas.py. ${out.trim().slice(0, 400)}`);
+        log(`[schema] add-on schema is missing or outdated (exit ${code}); run ` +
+          `'python -m ghmem_rollback.cli_install' or 'ghmem-install-deltas'. ${out.trim().slice(0, 400)}`);
       } else {
         log('[schema] add-on schema is up to date');
       }
@@ -53,20 +55,24 @@ export default Plugin.define({
   id: 'opencode-semantic-memory-rollback',
   async setup(ctx) {
     const log = createLogger(pluginLogFile());
-    const python = pythonExecutable();
     log('plugin starting');
 
-    if (!pythonExists()) {
-      log(`[warn] python executable not found: ${python} (set OPENCODE_MEMORY_PYTHON)`);
+    const options = (ctx.options ?? {}) as Record<string, unknown>;
+    const explicitPython = typeof options.python === 'string' ? options.python : undefined;
+    const resolved = resolvePython(explicitPython);
+    const python = resolved?.command ?? null;
+    if (resolved) {
+      log(`python: ${resolved.executable} (opencode-semantic-memory ${resolved.version})`);
+    } else {
+      log(
+        '[warn] no Python interpreter with opencode-semantic-memory and the add-on package found; ' +
+          'install the add-on with pip, or set OPENCODE_MEMORY_ROLLBACK_PYTHON / plugin option "python"',
+      );
     }
-    const installScript = scriptPath('install_deltas.py');
-    const rollbackScript = scriptPath('ghmem_rollback.py');
-    const writeCtxScript = scriptPath('ghmem_write_ctx.py');
 
     const writer = await createWriteCtxWriter({
       dbPath: dbPath(),
       python,
-      helperScript: writeCtxScript,
       log,
     });
     log(`write-ctx backend: ${writer.backend} db=${dbPath()}`);
@@ -111,7 +117,6 @@ export default Plugin.define({
 
     const runner = new RollbackRunner({
       python,
-      script: rollbackScript,
       logFile: pluginLogFile(),
       log,
     });
@@ -140,7 +145,7 @@ export default Plugin.define({
       }
     })();
 
-    checkSchemaAsync(python, installScript, log);
+    if (python) checkSchemaAsync(python, log);
 
     return async () => {
       log('plugin stopping');
