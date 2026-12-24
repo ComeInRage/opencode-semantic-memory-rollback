@@ -32,16 +32,16 @@
 - Node.js 20+ и npm — для установки зависимостей и сборки плагина из исходников.
 
 Надстройка **не устанавливает** `opencode-semantic-memory` и не подтягивает его
-автоматически: она зависит от продукта, а не наоборот. Если продукт не найден в
-Python из `PATH`, установка плагина завершается ошибкой с инструкцией (см.
-раздел 3).
+автоматически: она зависит от `opencode-semantic-memory`, а не наоборот. Если
+`opencode-semantic-memory` не найден в Python из `PATH`, установка плагина
+завершается ошибкой с инструкцией (см. раздел 3).
 
 Автоматически при `npm install` в `plugin/` ставится только необходимое для
 сборки плагина: `@opencode/plugin`, `typescript`, `@types/node`.
 
 ## 2. Python из PATH
 
-Скрипты надстройки используют классы продукта (`VectorStorage`,
+Скрипты надстройки используют классы `opencode-semantic-memory` (`VectorStorage`,
 `EmbeddingEngine`) и стандартную библиотеку, поэтому им нужен интерпретатор, в
 котором импортируется `opencode_memory`. Плагин и проверка `npm install` ищут
 только интерпретатор из `PATH`: `python3` (Linux/macOS), затем `python`.
@@ -57,11 +57,13 @@ python -c "import opencode_memory, importlib.metadata as m; print(m.version('ope
 
 - `opencode-semantic-memory` установлен в глобальный Python, который доступен в
   `PATH` как `python` (или `python3`);
-- продукт установлен в виртуальное окружение проекта — тогда активируйте это
-  окружение перед запуском OpenCode, чтобы его `python` оказался первым в `PATH`.
+- `opencode-semantic-memory` установлен в виртуальное окружение проекта — тогда
+  активируйте это окружение перед запуском OpenCode, чтобы его `python` оказался
+  первым в `PATH`.
 
-Если в `PATH` первым стоит другой Python без продукта, проверка завершится
-ошибкой; активируйте нужный venv или установите продукт в глобальный Python.
+Если в `PATH` первым стоит другой Python без `opencode-semantic-memory`, проверка
+завершится ошибкой; активируйте нужный venv или установите
+`opencode-semantic-memory` в глобальный Python.
 
 ## 3. Сборка плагина
 
@@ -83,7 +85,7 @@ npm run build
 
 При `npm install` запускается проверка (`postinstall`): она ищет интерпретатор,
 в котором импортируются `opencode_semantic_memory` (`opencode_memory`), и при
-отсутствии продукта завершает установку ошибкой:
+отсутствии `opencode-semantic-memory` завершает установку ошибкой:
 
 ```text
 opencode-semantic-memory-rollback: dependency check failed.
@@ -132,8 +134,8 @@ Linux/macOS:
 
 Путь к плагину должен быть абсолютным. Интерпретатор Python плагин берёт из
 `PATH` процесса OpenCode; чтобы использовался `python` из venv, запускайте
-OpenCode из активированного окружения (или установите продукт в глобальный
-`python`).
+OpenCode из активированного окружения (или установите `opencode-semantic-memory`
+в глобальный `python`).
 
 ## 5. Установка таблиц и триггеров в `memory.db`
 
@@ -164,7 +166,8 @@ python <plugin-dir>/scripts/install_deltas.py --check
 - триггеры `memories_delta_ai`, `memories_delta_au`, `memories_delta_ad`;
 - версию схемы надстройки `2` в `memory_rollback_meta`.
 
-Таблицы `schema_migrations` и `schema_version` продукта не изменяются.
+Таблицы `schema_migrations` и `schema_version` пакета
+`opencode-semantic-memory` не изменяются.
 Повторный запуск ничего не меняет; существующие дельты сохраняются.
 
 ## 6. Перезапуск и проверка
@@ -197,8 +200,8 @@ write-ctx backend: node:sqlite db=...      (или python)
 
 Если вместо `python:` написано `no Python interpreter ... found`, проверьте,
 что `python` (или `python3`) из `PATH` импортирует `opencode_memory`. Если
-продукт установлен в venv, активируйте его перед запуском OpenCode; если
-глобально — убедитесь, что глобальный Python первый в `PATH`.
+`opencode-semantic-memory` установлен в venv, активируйте его перед запуском
+OpenCode; если глобально — убедитесь, что глобальный Python первый в `PATH`.
 
 4. Живая проверка:
 
@@ -214,7 +217,8 @@ write-ctx backend: node:sqlite db=...      (или python)
 
 Запись, сделанная субагентом, получает `session_id` корневой сессии и
 откатывается вместе с ней. Записи без сессии (`session_id IS NULL`: фоновые
-задачи, ручной CLI продукта, сбой привязки) при откате остаются в памяти.
+задачи, ручной CLI `opencode-semantic-memory`, сбой привязки) при откате
+остаются в памяти.
 
 Посмотреть последние дельты (пример для Windows PowerShell; на Linux/macOS
 используйте `$HOME` и `python3`):
@@ -274,12 +278,12 @@ python <plugin-dir>/scripts/ghmem_backup.py --cold
 Бэкап `memory.db` перед каждым откатом/накатом не делается: откат и накат
 выполняются в одной транзакции SQLite и обратимы. Полный бэкап каталога данных
 можно сделать вручную командой `ghmem_backup.py` (режим `--cold` останавливает
-и снова запускает службы продукта).
+и снова запускает службы `opencode-semantic-memory`).
 
 ## 10. Удаление
 
 1. Уберите элемент надстройки из массива `plugin` в конфигурации OpenCode
-   (оставьте только основной плагин продукта).
+   (оставьте только основной плагин `opencode-semantic-memory`).
 2. Перезапустите OpenCode.
 3. При необходимости удалите объекты надстройки из `memory.db`:
 
@@ -290,7 +294,7 @@ python <plugin-dir>/scripts/install_deltas.py --uninstall
 Команда сначала делает автобэкап `memory.db`, затем удаляет триггеры
 `memories_delta_*` и таблицы `memory_deltas`, `memory_write_ctx`,
 `memory_rollback_state`, `memory_rollback_meta`. **Журнал дельт при этом
-теряется**; таблицы и версия схемы продукта не затрагиваются.
+теряется**; таблицы и версия схемы `opencode-semantic-memory` не затрагиваются.
 
 4. Каталог репозитория или пакета плагина можно удалить.
 
@@ -301,8 +305,8 @@ python <plugin-dir>/scripts/install_deltas.py --uninstall
 требуется. Живая база, её векторы и пользовательские бэкапы не используются.
 
 Для каждого теста `tests/support.py` создаёт отдельную временную базу по схеме
-продукта (`SQLiteStorage`) с тестовыми записями и векторами (`EmbeddingEngine`
-и `VectorStorage`) и удаляет её после прогона.
+`opencode-semantic-memory` (`SQLiteStorage`) с тестовыми записями и векторами
+(`EmbeddingEngine` и `VectorStorage`) и удаляет её после прогона.
 
 ```bash
 cd <path-to-repo>
