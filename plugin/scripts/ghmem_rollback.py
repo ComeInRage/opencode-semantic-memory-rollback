@@ -1,4 +1,5 @@
-"""Rollback / redo persistent memory when an OpenCode session is reverted.
+#!/usr/bin/env python3
+"""Rollback / redo CLI for opencode-semantic-memory-rollback.
 
 Called by the opencode-semantic-memory-rollback plugin on the session revert
 events; can also be run by hand.
@@ -18,11 +19,19 @@ Exit codes: 0 ok; 1 error, nothing changed; 2 bad arguments; 3 SQLite
 committed but the vector phase is not finished (pending_json will finish it
 on the next run or with --repair).
 
-Run with the product virtualenv:
-  %USERPROFILE%\\.local\\share\\opencode-memory-install\\.venv\\Scripts\\python.exe
+Run with any Python 3.11+ interpreter where opencode-semantic-memory is
+importable (the plugin passes the interpreter configured for the add-on).
 """
 
 from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
+if str(PYTHON_DIR) in sys.path:
+    sys.path.remove(str(PYTHON_DIR))
+sys.path.insert(0, str(PYTHON_DIR))
 
 import argparse
 import json
@@ -30,9 +39,8 @@ import logging
 import sys
 from pathlib import Path
 
-from . import paths  # noqa: E402
-from .backup import auto_backup  # noqa: E402
-from .lockfile import FileLock, LockError  # noqa: E402
+from ghmem_rollback import paths  # noqa: E402
+from ghmem_rollback.lockfile import FileLock, LockError  # noqa: E402
 
 
 def _setup_logging() -> None:
@@ -72,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     _setup_logging()
     log = logging.getLogger("ghmem_rollback")
 
-    from .rollback import MemoryRollback, RollbackError
+    from ghmem_rollback.rollback import MemoryRollback, RollbackError
 
     tool = MemoryRollback(
         Path(args.db).expanduser() if args.db else paths.db_path(),
@@ -103,28 +111,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.repair:
             result = {"repair": repaired}
         elif args.to_msg:
-            if not args.dry_run:
-                backup = auto_backup(tool.db_path)
-                if backup:
-                    result_backup = str(backup)
-                else:
-                    result_backup = None
-            else:
-                result_backup = None
             result = tool.rollback_to_message(
                 args.to_msg, session_id=args.session, dry_run=args.dry_run
             )
-            if result_backup:
-                result["backup"] = result_backup
         elif args.redo:
-            if not args.dry_run:
-                backup = auto_backup(tool.db_path)
-                result_backup = str(backup) if backup else None
-            else:
-                result_backup = None
             result = tool.redo(session_id=args.session, dry_run=args.dry_run)
-            if result_backup:
-                result["backup"] = result_backup
         elif args.commit:
             result = tool.commit(session_id=args.session)
         else:

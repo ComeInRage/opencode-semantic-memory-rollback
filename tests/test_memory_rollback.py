@@ -5,7 +5,7 @@ Runs against a COPY of a real database taken from a ghmem_backup snapshot in
 a temp directory. The live memory.db and the live vector index are never
 touched.
 
-Run with the product virtualenv from the repository root:
+Run with a Python 3.11+ interpreter where opencode-semantic-memory is installed.
   <venv>\\Scripts\\python.exe -m unittest tests.test_memory_rollback -v
 """
 

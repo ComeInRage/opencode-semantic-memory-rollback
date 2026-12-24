@@ -1,12 +1,13 @@
+#!/usr/bin/env python3
 """Backup / restore of the opencode-semantic-memory data directory (SQLite + LanceDB).
 
 Why
 ---
 Rollback rewrites rows in `memory.db` and rows in the LanceDB vector index.
-Before any such change we need a consistent copy of both stores, because a
-copy of only one of them would break the SQLite <-> LanceDB invariant (every
-`memories` row with a vector has exactly one vector row, and there are no
-vector rows without a memory row).
+A consistent copy of both stores lets you restore the data directory if
+something goes wrong; a copy of only one of them would break the
+SQLite <-> LanceDB invariant (every `memories` row with a vector has exactly
+one vector row, and there are no vector rows without a memory row).
 
 How it works
 ------------
@@ -45,6 +46,14 @@ Run it with the product virtualenv.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
+if str(PYTHON_DIR) in sys.path:
+    sys.path.remove(str(PYTHON_DIR))
+sys.path.insert(0, str(PYTHON_DIR))
+
 import argparse
 import json
 import os
@@ -57,7 +66,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import paths
+from ghmem_rollback import paths
 
 DEFAULT_DATA_DIR = paths.data_dir()
 STATE_DIR = paths.state_dir()

@@ -15,11 +15,11 @@ import { MAX_LOG_BYTES } from './log.js';
 import { pythonEnv } from './paths.js';
 import type { RevertEvent } from './revert-events.js';
 
-export const ROLLBACK_MODULE = 'ghmem_rollback.cli_rollback';
-
 export interface RunnerOptions {
   /** Resolved Python command, or null when no suitable interpreter was found. */
   python: string | null;
+  /** Path to the bundled scripts/ghmem_rollback.py. */
+  script: string;
   logFile: string;
   log: Logger;
   timeoutMs?: number;
@@ -39,6 +39,7 @@ export function revertArgs(ev: RevertEvent): string[] {
 export class RollbackRunner {
   private readonly chains = new Map<string, Promise<void>>();
   private readonly python: string | null;
+  private readonly script: string;
   private readonly logFile: string;
   private readonly log: Logger;
   private readonly timeoutMs: number;
@@ -46,6 +47,7 @@ export class RollbackRunner {
 
   constructor(opts: RunnerOptions) {
     this.python = opts.python;
+    this.script = opts.script;
     this.logFile = opts.logFile;
     this.log = opts.log;
     this.timeoutMs = opts.timeoutMs ?? 10 * 60_000;
@@ -83,7 +85,7 @@ export class RollbackRunner {
         resolve();
         return;
       }
-      this.log(`[rollback] spawn: ${this.python} -m ${ROLLBACK_MODULE} ${args.join(' ')}`);
+      this.log(`[rollback] spawn: ${this.python} ${this.script} ${args.join(' ')}`);
       const out = this.openLog();
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -96,7 +98,7 @@ export class RollbackRunner {
       };
       let child: ReturnType<typeof spawn>;
       try {
-        child = this.spawnFn(this.python, ['-m', ROLLBACK_MODULE, ...args], {
+        child = this.spawnFn(this.python, [this.script, ...args], {
           stdio: ['ignore', out ?? 'ignore', out ?? 'ignore'],
           windowsHide: true,
           env: pythonEnv(),

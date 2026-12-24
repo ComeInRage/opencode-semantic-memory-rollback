@@ -18,10 +18,122 @@
   плагин, ни демон не правятся, поэтому обновления продукта не затирают
   надстройку.
 - **Согласованность данных.** SQLite и векторный индекс LanceDB остаются
-  согласованными, перед каждым откатом/накатом снимается резервная копия
-  `memory.db`.
+  согласованными; при необходимости полный бэкап каталога данных делается
+  отдельной командой.
 
 ---
+
+## Документация
+
+- [`INSTALL.md`](INSTALL.md) — подробная установка, выбор Python-интерпретатора,
+  проверка, обновление, удаление, переменные окружения, диагностика.
+
+## Зависимости
+
+Что пользователь устанавливает сам (надстройка ничего из этого не ставит):
+
+| Зависимость | Зачем |
+|---|---|
+| **OpenCode 2.x** | плагин, события revert и хуки инструментов |
+| **opencode-semantic-memory** | сервер постоянной памяти, демон и основной плагин; должен быть установлен и настроен заранее |
+| **Python 3.11+** с установленным `opencode-semantic-memory` | выполнение Python-скриптов надстройки |
+| **Node.js 20+ и npm** | установка зависимостей и сборка плагина из исходников |
+
+Что устанавливается автоматически и отдельно указывать не нужно:
+
+- `npm install` в каталоге `plugin` ставит `@opencode/plugin`, `typescript`,
+  `@types/node` (нужны для сборки плагина).
+- Python-код надстройки (скрипты и библиотека) уже входит в состав npm-пакета
+  плагина и кладётся вместе с ним при установке — отдельная pip-установка не
+  требуется.
+
+Если `opencode-semantic-memory` не найден в выбранном Python-интерпретаторе,
+установка плагина (`npm install`) завершается ошибкой с инструкцией: надстройка
+зависит от продукта, а не наоборот.
+
+## Быстрый старт
+
+Предполагается, что OpenCode и `opencode-semantic-memory` уже установлены и
+настроены. `<python>` ниже — интерпретатор Python, в котором установлен
+`opencode-semantic-memory`. Подробности — в [`INSTALL.md`](INSTALL.md).
+
+### Windows
+
+```powershell
+cd <path-to-repo>\plugin
+$env:OPENCODE_MEMORY_ROLLBACK_PYTHON = "<python>"
+npm install
+npm run build
+& $env:OPENCODE_MEMORY_ROLLBACK_PYTHON scripts\install_deltas.py
+```
+
+В `%USERPROFILE%\.config\opencode\opencode.jsonc` добавьте плагин вторым
+элементом массива `plugin`:
+
+```jsonc
+"plugin": [
+  "<path-to-opencode-semantic-memory-plugin>",
+  [
+    "C:/<path-to-repo>/plugin",
+    { "python": "C:/<python>" }
+  ]
+]
+```
+
+Перезапустите OpenCode.
+
+### Linux
+
+```bash
+cd ~/path-to-repo/plugin
+export OPENCODE_MEMORY_ROLLBACK_PYTHON="<python>"
+npm install
+npm run build
+"$OPENCODE_MEMORY_ROLLBACK_PYTHON" scripts/install_deltas.py
+```
+
+В `~/.config/opencode/opencode.jsonc` (или `opencode.json`) добавьте плагин
+вторым элементом массива `plugin`:
+
+```jsonc
+"plugin": [
+  "<path-to-opencode-semantic-memory-plugin>",
+  [
+    "/home/<user>/path-to-repo/plugin",
+    { "python": "/home/<user>/.venv/bin/python" }
+  ]
+]
+```
+
+Перезапустите OpenCode.
+
+## Команды
+
+`<plugin-dir>` — каталог `plugin` этого репозитория (после установки плагина
+через npm — каталог пакета плагина), `<python>` — интерпретатор с
+`opencode-semantic-memory`. Команды можно запускать вручную и без OpenCode.
+
+```text
+<python> <plugin-dir>/scripts/ghmem_rollback.py --to-msg <messageID> --session <sessionID> [--dry-run]
+<python> <plugin-dir>/scripts/ghmem_rollback.py --redo --session <sessionID> [--dry-run]
+<python> <plugin-dir>/scripts/ghmem_rollback.py --commit --session <sessionID>
+<python> <plugin-dir>/scripts/ghmem_rollback.py --status | --verify | --repair
+
+<python> <plugin-dir>/scripts/install_deltas.py [--check | --uninstall]
+<python> <plugin-dir>/scripts/ghmem_write_ctx.py set|release --session <sessionID> [--lease-ms <ms>]
+<python> <plugin-dir>/scripts/ghmem_backup.py [--cold | --list | --verify DIR | --restore DIR]
+```
+
+| Скрипт | Назначение |
+|---|---|
+| `ghmem_rollback.py` | откат, накат, фиксация, статус, проверка, ремонт векторов |
+| `install_deltas.py` | установка/обновление/проверка/удаление таблиц и триггеров в `memory.db` |
+| `ghmem_write_ctx.py` | постановка/снятие метки сессии (используется плагином как fallback) |
+| `ghmem_backup.py` | полный бэкап и восстановление каталога данных (SQLite + LanceDB) |
+
+Коды возврата `ghmem_rollback.py`: `0` — успех; `1` — ошибка, ничего не
+изменено; `2` — неверные аргументы; `3` — SQLite зафиксирован, векторная фаза не
+завершена (сделает `pending_json` или `--repair`).
 
 ## Возможности и ограничения
 
@@ -40,10 +152,10 @@
 - Обновление векторов LanceDB через штатные классы продукта (`VectorStorage`,
   `EmbeddingEngine`); при сбое векторной фазы работа откладывается в
   `pending_json` и доделывается следующим запуском или командой `--repair`.
-- Автоматический бэкап `memory.db` перед откатом/накатом (хранятся последние
-  20 копий); отдельный скрипт полного бэкапа каталога данных.
 - Проверка согласованности (`--verify`), статус (`--status`), холостой прогон
   (`--dry-run`), журнал операций.
+- Полный бэкап каталога данных (SQLite + LanceDB) отдельной командой
+  `ghmem_backup.py` — по желанию, а не на каждое действие.
 
 ### Ограничения
 
@@ -64,129 +176,6 @@
 - **Срок хранения дельт — 30 дней.** Откат к сообщению старше 30 дней может быть
   неполным.
 - Один пользователь и один каталог данных.
-
----
-
-## Быстрый старт
-
-Перед установкой должен быть установлен и настроен `opencode-semantic-memory`
-(сервер памяти и его основной плагин OpenCode). Надстройка ставится из этого
-репозитория и состоит из двух частей: Python-пакета и плагина OpenCode.
-
-### Windows
-
-```powershell
-# 1. Python-часть: установить в виртуальное окружение (или в любое
-#    Python 3.11+, где доступен opencode-semantic-memory)
-cd <path-to-repo>
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install .
-
-# 2. Собрать плагин. Проверка зависимостей при npm install ищет Python
-#    с opencode-semantic-memory и надстройкой:
-$env:OPENCODE_MEMORY_ROLLBACK_PYTHON = "<path-to-repo>\.venv\Scripts\python.exe"
-cd plugin
-npm install
-npm run build
-cd ..
-
-# 3. Установить таблицы и триггеры в memory.db (идемпотентно)
-.venv\Scripts\python -m ghmem_rollback.cli_install --check
-.venv\Scripts\python -m ghmem_rollback.cli_install
-
-# 4. В %USERPROFILE%\.config\opencode\opencode.jsonc добавить путь к плагину
-#    вторым элементом массива "plugin" и указать Python-интерпретатор:
-#    "plugin": [
-#      "<path-to-opencode-semantic-memory-plugin>",
-#      [
-#        "C:/<path-to-repo>/plugin",
-#        { "python": "C:/<path-to-repo>/.venv/Scripts/python.exe" }
-#      ]
-#    ]
-
-# 5. Перезапустить OpenCode
-```
-
-Проверка:
-
-```powershell
-.venv\Scripts\python -m ghmem_rollback.cli_rollback --status
-.venv\Scripts\python -m ghmem_rollback.cli_rollback --verify
-```
-
-### Linux
-
-```bash
-# 1. Python-часть: установить в виртуальное окружение (или в любое
-#    Python 3.11+, где доступен opencode-semantic-memory)
-cd ~/path-to-repo
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-
-# 2. Собрать плагин. Проверка зависимостей при npm install ищет Python
-#    с opencode-semantic-memory и надстройкой:
-export OPENCODE_MEMORY_ROLLBACK_PYTHON="$PWD/.venv/bin/python"
-cd plugin
-npm install
-npm run build
-cd ..
-
-# 3. Установить таблицы и триггеры в memory.db (идемпотентно)
-python -m ghmem_rollback.cli_install --check
-python -m ghmem_rollback.cli_install
-
-# 4. В ~/.config/opencode/opencode.jsonc (или opencode.json) добавить путь к
-#    плагину вторым элементом массива "plugin" и указать Python-интерпретатор:
-#    "plugin": [
-#      "<path-to-opencode-semantic-memory-plugin>",
-#      [
-#        "/home/<user>/path-to-repo/plugin",
-#        { "python": "/home/<user>/path-to-repo/.venv/bin/python" }
-#      ]
-#    ]
-
-# 5. Перезапустить OpenCode
-```
-
-Проверка:
-
-```bash
-python -m ghmem_rollback.cli_rollback --status
-python -m ghmem_rollback.cli_rollback --verify
-```
-
-Вместо опции `"python"` в конфиге OpenCode можно один раз задать переменную
-окружения `OPENCODE_MEMORY_ROLLBACK_PYTHON` с путём к интерпретатору.
-Подробная инструкция, обновление и удаление — в [`INSTALL.md`](INSTALL.md).
-
----
-
-## Зависимости
-
-Что пользователь устанавливает сам (остальное ставится автоматически):
-
-| Зависимость | Зачем |
-|---|---|
-| **OpenCode 2.x** | плагин, события revert и хуки инструментов |
-| **opencode-semantic-memory** | сервер постоянной памяти, демон и основной плагин; должен быть установлен и настроен |
-| **Python 3.11+** | выполнение Python-части надстройки |
-| **Node.js 20+ и npm** | установка зависимостей и сборка плагина из исходников |
-
-Что устанавливается автоматически и отдельно указывать не нужно:
-
-- Python-пакет `opencode-semantic-memory-rollback` при `pip install .` сам
-  подтягивает зависимость `opencode-semantic-memory` с PyPI (если её нет в
-  окружении).
-- `npm install` в каталоге `plugin` ставит `@opencode/plugin`, `typescript`,
-  `@types/node`. При установке выполняется проверка (`postinstall`), что в
-  выбранном Python-окружении доступны и `opencode-semantic-memory`, и
-  Python-пакет надстройки: без этого плагин не сможет работать, и установка
-  сразу сообщит об этом. Если продукт установлен в нестандартное окружение,
-  укажите интерпретатор через `OPENCODE_MEMORY_ROLLBACK_PYTHON` или опцию
-  `"python"` в конфиге OpenCode.
-
----
 
 ## Архитектура проекта
 
@@ -210,15 +199,24 @@ python -m ghmem_rollback.cli_rollback --verify
 
 ### Из чего состоит надстройка
 
+Всё находится в npm-пакете плагина `opencode-semantic-memory-rollback`:
+
 ```
+plugin/                                   npm-пакет плагина
+├── dist/, index.js                       собранный JS-плагин
+├── scripts/                              исполняемые Python-скрипты
+│   ├── ghmem_rollback.py                 откат / накат / фиксация / проверка
+│   ├── ghmem_write_ctx.py                метка сессии (fallback)
+│   ├── install_deltas.py                 установка схемы в memory.db
+│   └── ghmem_backup.py                   полный бэкап данных
+└── python/ghmem_rollback/                библиотека (rollback, deltas, lockfile, paths, backup)
+
 OpenCode
  ├─ основной плагин opencode-semantic-memory      (не меняется)
  └─ плагин opencode-semantic-memory-rollback       (этот репозиторий)
       ├─ слушает события session.revert.staged | cleared | committed
       ├─ на хуках execute.before / execute.after ставит метку сессии
-      └─ запускает Python-модули пакета ghmem_rollback
-           ├─ cli_write_ctx  — поставить/снять метку сессии в memory.db
-           └─ cli_rollback   — откат / накат / фиксация / проверка
+      └─ запускает скрипты из <plugin>/scripts выбранным Python
 
 memory.db (SQLite)
  ├─ memories              — сами записи (штатная таблица продукта)
@@ -275,13 +273,12 @@ opencode.db (только чтение) — время и сессия сооб�
 ```
 session.revert.staged {sessionID, revert: {messageID}}
   │
-  ▼ плагин: debounce 300 мс на сессию → python -m ghmem_rollback.cli_rollback
+  ▼ плагин: debounce 300 мс на сессию → python ghmem_rollback.py
            --to-msg <messageID> --session <sessionID>
   ├─ 1. lock-файл (одна операция за раз)
   ├─ 2. доделать pending_json от прошлого сбоя, если есть
-  ├─ 3. бэкап memory.db (VACUUM INTO, последние 20 копий)
-  ├─ 4. opencode.db (только чтение): время и сессия сообщения → boundary_ms
-  ├─ 5. ОДНА транзакция SQLite:
+  ├─ 3. opencode.db (только чтение): время и сессия сообщения → boundary_ms
+  ├─ 4. ОДНА транзакция SQLite:
   │      active = 1                     (триггеры молчат)
   │      накат прежней ветки этой сессии (если границу сдвинули)
   │      откат дельт: created_ms >= boundary_ms
@@ -293,10 +290,10 @@ session.revert.staged {sessionID, revert: {messageID}}
   │      пометить дельты reverted = 1, reverted_by = сессия
   │      pending_json = нужная векторная работа (внутри транзакции)
   │      active = 0; COMMIT
-  ├─ 6. векторы LanceDB: удалить mem_<id> удалённых строк, пересчитать и
+  ├─ 5. векторы LanceDB: удалить mem_<id> удалённых строк, пересчитать и
   │     обновить для восстановленных/изменённых (VectorStorage + EmbeddingEngine)
-  ├─ 7. pending_json = NULL, verify (SQLite ↔ FTS ↔ LanceDB), gc дельт старше 30 дней
-  └─ 8. снять lock
+  ├─ 6. pending_json = NULL, verify (SQLite ↔ FTS ↔ LanceDB), gc дельт старше 30 дней
+  └─ 7. снять lock
 ```
 
 Откат трогает только дельты своей сессии и фоновые (без сессии); записи других
@@ -349,56 +346,22 @@ session.revert.cleared → --redo --session <id>
 | `active = 1` на время отката | обратные операции не пишутся в журнал |
 | lease у метки сессии | падение процесса между `before` и `after` не приписывает фоновые записи чужой сессии |
 | `memories.id` — `AUTOINCREMENT` | восстановление строки с прежним id не конфликтует с новыми вставками |
-| бэкап `memory.db` перед каждой операцией | можно вернуться к состоянию до отката |
-
-### Команды
-
-После `pip install .` доступны консольные команды (или те же модули через
-`python -m ...`):
-
-```text
-ghmem-rollback        --to-msg <messageID> --session <sessionID> [--dry-run]
-ghmem-rollback        --redo --session <sessionID> [--dry-run]
-ghmem-rollback        --commit --session <sessionID>
-ghmem-rollback        --status | --verify | --repair
-ghmem-install-deltas  [--check | --uninstall]
-ghmem-write-ctx       set|release --session <sessionID> [--lease-ms <ms>]
-ghmem-backup          [--cold | --list | --verify DIR | --restore DIR]
-```
-
-Соответствие через `python -m`: `ghmem-rollback` → `python -m ghmem_rollback.cli_rollback`,
-`ghmem-install-deltas` → `python -m ghmem_rollback.cli_install`,
-`ghmem-write-ctx` → `python -m ghmem_rollback.cli_write_ctx`,
-`ghmem-backup` → `python -m ghmem_rollback.cli_backup`.
-
-Коды возврата `ghmem-rollback`: `0` — успех; `1` — ошибка, ничего не изменено;
-`2` — неверные аргументы; `3` — SQLite зафиксирован, векторная фаза не завершена
-(сделает `pending_json` или `--repair`).
-
----
+| отдельная команда полного бэкапа | можно сохранить копию данных перед рискованными действиями без накладных расходов на каждый откат |
 
 ## Тесты
 
 Тесты Python работают на временной копии базы из бэкапа
 `~/.local/share/opencode-memory/backups/ghmem_backup_*`; живые данные не
-затрагиваются. Бэкап можно сделать командой `ghmem-backup` (или
-`python -m ghmem_rollback.cli_backup`).
+затрагиваются. Бэкап можно сделать командой `ghmem_backup.py`.
 
 ```bash
-# Python: 24 теста
-python -m unittest discover -s tests -v
+# Python: 24 теста (из корня репозитория)
+<python> -m unittest discover -s tests -v
 
 # Плагин: 19 тестов (после сборки)
 cd plugin
 node --test test/*.test.mjs
 ```
-
----
-
-## Документация
-
-- [`INSTALL.md`](INSTALL.md) — установка, проверка, обновление, удаление,
-  переменные окружения, диагностика.
 
 ## Лицензия
 

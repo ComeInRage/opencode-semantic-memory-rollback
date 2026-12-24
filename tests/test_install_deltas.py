@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import support as S  # noqa: E402
 
 ROOT = S.ROOT
-INSTALL = ROOT / "scripts" / "install_deltas.py"
+INSTALL = ROOT / "plugin" / "scripts" / "install_deltas.py"
 
 LEGACY_TRIGGERS = """
 CREATE TRIGGER memories_delta_ai AFTER INSERT ON memories

@@ -1,15 +1,17 @@
 /**
  * Path resolution and Python interpreter discovery for the add-on plugin.
  *
- * The add-on Python package (and its dependency opencode-semantic-memory) is
- * installed into some Python environment. The plugin never assumes a fixed
- * virtualenv path: it uses the interpreter from
+ * The plugin ships its Python scripts and library inside its own package
+ * (<plugin>/scripts, <plugin>/python), so installing the plugin via npm
+ * delivers the whole add-on. The only Python-side prerequisite is the product
+ * opencode-semantic-memory itself, which must already be installed in the
+ * chosen interpreter.
+ *
+ * The plugin never assumes a fixed virtualenv path: it uses the interpreter
+ * from
  *   1. plugin option `python` (OpenCode plugin tuple options),
  *   2. env OPENCODE_MEMORY_ROLLBACK_PYTHON,
- *   3. the first `python3` / `python` on PATH that can import both packages.
- *
- * When running from a source checkout, <repo>/python is added to PYTHONPATH
- * so the Python part works without pip install.
+ *   3. the first `python3` / `python` on PATH that can import opencode_memory.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -19,9 +21,17 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** Repository root: <repo>/plugin/dist -> <repo>. */
-export function repoRoot(): string {
-  return resolve(HERE, '..', '..');
+/** Plugin package root: <plugin>/dist -> <plugin>. */
+export function pluginRoot(): string {
+  return resolve(HERE, '..');
+}
+
+export function scriptPath(name: string): string {
+  return join(pluginRoot(), 'scripts', name);
+}
+
+export function bundledPythonDir(): string {
+  return join(pluginRoot(), 'python');
 }
 
 export function homeDir(): string {
@@ -50,17 +60,11 @@ export function pluginLogFile(): string {
   return join(stateDir(), 'rollback-plugin.log');
 }
 
-/** Directory with the Python package in a source checkout (may not exist in an npm install). */
-export function bundledPythonDir(): string | null {
-  const dir = join(repoRoot(), 'python');
-  return existsSync(join(dir, 'ghmem_rollback')) ? dir : null;
-}
-
-/** Environment for Python child processes, with the checkout package on PYTHONPATH. */
+/** Environment for Python child processes, with the bundled package on PYTHONPATH. */
 export function pythonEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...(extra ?? {}) };
   const bundled = bundledPythonDir();
-  if (bundled) {
+  if (existsSync(bundled)) {
     const prev = env.PYTHONPATH;
     env.PYTHONPATH = prev ? `${bundled}${process.platform === 'win32' ? ';' : ':'}${prev}` : bundled;
   }
@@ -75,20 +79,19 @@ export interface ResolvedPython {
 
 const PROBE = [
   'import importlib.metadata as m, sys',
+  'import opencode_memory',
   'print(sys.executable)',
-  'try:',
-  '    print(m.version("opencode-semantic-memory"))',
-  'except Exception:',
-  '    print("unknown")',
+  'print(m.version("opencode-semantic-memory"))',
 ].join('\n');
 
 function probePython(command: string): ResolvedPython | null {
   try {
-    const res = spawnSync(
-      command,
-      ['-c', 'import opencode_memory, ghmem_rollback;' + PROBE],
-      { timeout: 15_000, windowsHide: true, encoding: 'utf8', env: pythonEnv() },
-    );
+    const res = spawnSync(command, ['-c', PROBE], {
+      timeout: 15_000,
+      windowsHide: true,
+      encoding: 'utf8',
+      env: pythonEnv(),
+    });
     if (res.error || res.status !== 0) return null;
     const lines = String(res.stdout ?? '').trim().split(/\r?\n/);
     return {
@@ -102,8 +105,8 @@ function probePython(command: string): ResolvedPython | null {
 }
 
 /**
- * Find a Python interpreter that has opencode-semantic-memory and the add-on
- * package importable. Returns null when none is found.
+ * Find a Python interpreter that has opencode-semantic-memory importable.
+ * Returns null when none is found.
  */
 export function resolvePython(explicit?: string): ResolvedPython | null {
   const candidates: string[] = [];

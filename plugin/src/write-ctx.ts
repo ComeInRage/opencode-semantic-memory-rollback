@@ -5,8 +5,8 @@
  *   - NodeSqliteCtxWriter: built-in node:sqlite when the host runtime has it
  *     (a few ms per call).
  *   - PythonHelperCtxWriter: synchronous spawnSync of the resolved Python
- *     interpreter running `ghmem_rollback.cli_write_ctx` (~100-150 ms per
- *     memory write call).
+ *     interpreter running the bundled scripts/ghmem_write_ctx.py
+ *     (~100-150 ms per memory write call).
  *
  * Both use the same conditional-swap SQL, so several OpenCode processes never
  * overwrite each other's fresh mark.
@@ -78,11 +78,13 @@ export class NodeSqliteCtxWriter implements WriteCtxWriter {
 export class PythonHelperCtxWriter implements WriteCtxWriter {
   readonly backend = 'python';
   private readonly python: string;
+  private readonly script: string;
   private readonly dbPath: string;
   private readonly log: Logger;
 
-  constructor(python: string, dbPath: string, log: Logger) {
+  constructor(python: string, script: string, dbPath: string, log: Logger) {
     this.python = python;
+    this.script = script;
     this.dbPath = dbPath;
     this.log = log;
   }
@@ -91,7 +93,7 @@ export class PythonHelperCtxWriter implements WriteCtxWriter {
     try {
       const res = spawnSync(
         this.python,
-        ['-m', 'ghmem_rollback.cli_write_ctx', ...args, '--db', this.dbPath],
+        [this.script, ...args, '--db', this.dbPath],
         { timeout: 15_000, windowsHide: true, encoding: 'utf8', env: pythonEnv() },
       );
       if (res.error) {
@@ -131,6 +133,7 @@ export interface WriterOptions {
   dbPath: string;
   /** Resolved Python command, or null when no suitable interpreter was found. */
   python: string | null;
+  helperScript: string;
   log: Logger;
 }
 
@@ -149,7 +152,7 @@ export async function createWriteCtxWriter(opts: WriterOptions): Promise<WriteCt
   } catch (err) {
     opts.log(`[write-ctx] node:sqlite unavailable (${String(err).slice(0, 160)}); falling back to python`);
   }
-  if (opts.python) return new PythonHelperCtxWriter(opts.python, opts.dbPath, opts.log);
-  opts.log('[write-ctx] no Python interpreter with the add-on package found; session marks disabled');
+  if (opts.python) return new PythonHelperCtxWriter(opts.python, opts.helperScript, opts.dbPath, opts.log);
+  opts.log('[write-ctx] no Python interpreter with opencode-semantic-memory found; session marks disabled');
   return new NullCtxWriter();
 }

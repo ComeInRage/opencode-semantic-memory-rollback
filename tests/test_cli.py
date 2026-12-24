@@ -21,7 +21,7 @@ from ghmem_rollback.lockfile import FileLock, LockError  # noqa: E402
 from ghmem_rollback.rollback import MemoryRollback  # noqa: E402
 
 ROOT = S.ROOT
-CLI = ROOT / "scripts" / "ghmem_rollback.py"
+CLI = ROOT / "plugin" / "scripts" / "ghmem_rollback.py"
 
 
 class CliTest(unittest.TestCase):
@@ -38,7 +38,7 @@ class CliTest(unittest.TestCase):
         conn = S.connect(self.db)
         conn.close()
         install = subprocess.run(
-            [sys.executable, "-X", "utf8", str(ROOT / "scripts" / "install_deltas.py"), "--db", str(self.db)],
+            [sys.executable, "-X", "utf8", str(ROOT / "plugin" / "scripts" / "install_deltas.py"), "--db", str(self.db)],
             capture_output=True,
             text=True,
             timeout=60,

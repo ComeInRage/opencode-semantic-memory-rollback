@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Install / upgrade / check / uninstall the rollback schema in memory.db.
 
   install_deltas.py [--db <path>]              install or upgrade (idempotent)
@@ -11,6 +12,14 @@ The add-on never touches the product's ``schema_migrations`` or
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
+if str(PYTHON_DIR) in sys.path:
+    sys.path.remove(str(PYTHON_DIR))
+sys.path.insert(0, str(PYTHON_DIR))
+
 import argparse
 import json
 import re
@@ -19,9 +28,9 @@ import sys
 from datetime import datetime, UTC
 from pathlib import Path
 
-from . import paths  # noqa: E402
-from .backup import auto_backup  # noqa: E402
-from .deltas import (  # noqa: E402
+from ghmem_rollback import paths  # noqa: E402
+from ghmem_rollback.backup import auto_backup  # noqa: E402
+from ghmem_rollback.deltas import (  # noqa: E402
     INDEX_STATEMENTS,
     MEMORY_COLUMNS,
     SCHEMA_VERSION,

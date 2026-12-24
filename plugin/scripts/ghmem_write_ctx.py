@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Set or release the session mark read by the memory delta triggers.
 
   ghmem_write_ctx.py set     --session <id> [--lease-ms <n>] [--db <path>]
@@ -14,13 +15,21 @@ as a fallback when node:sqlite is unavailable in the host runtime.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+PYTHON_DIR = Path(__file__).resolve().parents[1] / "python"
+if str(PYTHON_DIR) in sys.path:
+    sys.path.remove(str(PYTHON_DIR))
+sys.path.insert(0, str(PYTHON_DIR))
+
 import argparse
 import sqlite3
 import sys
 from pathlib import Path
 
-from . import paths  # noqa: E402
-from .deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
+from ghmem_rollback import paths  # noqa: E402
+from ghmem_rollback.deltas import acquire_write_ctx, release_write_ctx  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -2,29 +2,13 @@
 /**
  * npm postinstall dependency check.
  *
- * The Python package opencode-semantic-memory is published on PyPI, not on
- * npm, so npm cannot install it from a package.json dependency. This script
- * checks that the plugin's runtime Python environment can import
- * opencode-semantic-memory and the add-on package, and fails npm install with
- * actionable instructions when it cannot.
+ * opencode-semantic-memory is a PyPI package, not an npm package, and the
+ * add-on depends on it (never the other way around). This script checks that
+ * the selected Python interpreter can import opencode_semantic_memory and
+ * fails npm install with actionable instructions when it cannot. Nothing is
+ * installed automatically.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(HERE, '..', '..');
-
-function pythonEnv() {
-  const env = { ...process.env };
-  const bundled = join(REPO_ROOT, 'python');
-  if (existsSync(join(bundled, 'ghmem_rollback'))) {
-    const sep = process.platform === 'win32' ? ';' : ':';
-    env.PYTHONPATH = env.PYTHONPATH ? `${bundled}${sep}${env.PYTHONPATH}` : bundled;
-  }
-  return env;
-}
 
 function candidates() {
   const list = [];
@@ -39,7 +23,7 @@ function candidates() {
 }
 
 const PROBE = [
-  'import importlib.metadata as m, opencode_memory, ghmem_rollback, sys',
+  'import importlib.metadata as m, opencode_memory, sys',
   'print(sys.executable)',
   'print(m.version("opencode-semantic-memory"))',
 ].join('\n');
@@ -49,7 +33,6 @@ for (const command of candidates()) {
     timeout: 15000,
     windowsHide: true,
     encoding: 'utf8',
-    env: pythonEnv(),
   });
   if (!res.error && res.status === 0) {
     const [exe, version] = String(res.stdout || '').trim().split(/\r?\n/);
@@ -63,17 +46,19 @@ for (const command of candidates()) {
 console.error(`
 opencode-semantic-memory-rollback: dependency check failed.
 
-This plugin is an add-on to opencode-semantic-memory (PyPI) and needs a Python
-environment where both packages are importable:
-  - opencode-semantic-memory (installed and running)
-  - opencode-semantic-memory-rollback (the add-on's Python part)
+This plugin is an add-on to opencode-semantic-memory and requires it to be
+installed and configured already. No Python interpreter with
+opencode-semantic-memory was found (checked: OPENCODE_MEMORY_ROLLBACK_PYTHON,
+python3, python).
 
-Install the add-on Python package from the repository root:
-  python -m pip install .
+Install opencode-semantic-memory first, for example:
+  python -m pip install opencode-semantic-memory
+or use the product's install script.
 
-If you use a non-default Python, point the plugin to it:
-  set OPENCODE_MEMORY_ROLLBACK_PYTHON=/path/to/python   (Linux/macOS)
-  set OPENCODE_MEMORY_ROLLBACK_PYTHON=C:\\path\\to\\python.exe   (Windows)
+If opencode-semantic-memory is installed in a non-default Python environment
+(for example a virtualenv), point the plugin to that interpreter:
+  set OPENCODE_MEMORY_ROLLBACK_PYTHON=/path/to/python        (Linux/macOS)
+  set OPENCODE_MEMORY_ROLLBACK_PYTHON=C:\\path\\to\\python.exe  (Windows)
 or pass the "python" plugin option in opencode.jsonc.
 
 To skip this check while developing without the product installed, run
